@@ -31,6 +31,10 @@ DEFAULTS = {
     "embed": {"enabled": True, "model": "BAAI/bge-small-en-v1.5", "min_similarity": 0.6},
     # merge near-duplicate memories (model call, result pending until you approve)
     "consolidate": {"enabled": True, "every_hours": 24, "similarity": 0.9, "max_pairs": 5},
+    # doubtful approved memories go back to review (pending), never deleted
+    "review": {"wrong_limit": 3, "sweep_minutes": 60},
+    # dated export zip every N days (0 = off); keep the newest `keep` zips (0 = all); dir "" = ~/.claudebrain/backups
+    "backup": {"every_days": 7, "keep": 8, "dir": ""},
 }
 
 

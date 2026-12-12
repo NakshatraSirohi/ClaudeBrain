@@ -19,6 +19,10 @@ step-by-step simulated session, open [overview.html](overview.html) in a browser
 - **Lessons you approve:** after a session Claude proposes up to 3 lessons; nothing is recalled until you approve it.
 - **Fact check:** a draft handoff or lesson loses any claim the session record does not back.
 - **Undo without git:** `/brain undo` puts back Claude's file changes, including ones made through shell commands.
+- **Memory that stays true:** memories that expire, go unused or that Claude marks wrong go back to your review with
+  the reason; similar memories are shown side by side so contradictions get caught. Nothing is deleted without you.
+- **Easy to manage:** a memory manager page, `claudebrain doctor` to check the setup, weekly backups, and approved
+  lessons can go straight into `CLAUDE.md`.
 - **Private:** memory stays on your machine; an optional pendrive carries it between computers.
 
 Memory is only as good as the summaries: the fact check and your review reduce mistakes but don't remove them.
@@ -52,7 +56,11 @@ winget install Python.Python.3.12          # only if you don't have Python 3.11+
 powershell -ExecutionPolicy Bypass -File install-claude.ps1
 ```
 
-Then start `claude` in any project; memory is on. Restart Claude Desktop so it sees the memory tools.
+The installer asks once whether to add **meaning search** (fastembed, ~250 MB with its model; finds "connection hangs"
+for "socket timeout"). `CLAUDEBRAIN_EMBED=yes` or `no` skips the question (PowerShell: `$env:CLAUDEBRAIN_EMBED="yes"`).
+
+Then start `claude` in any project; memory is on. Restart Claude Desktop so it sees the memory tools (open Claude
+Desktop once before installing, or its Chat tab is skipped). Run `claudebrain doctor` to check the setup.
 Run the installer again at any time to update.
 
 | What | Linux / macOS | Windows |
@@ -67,8 +75,7 @@ Run the installer again at any time to update.
 Your existing hooks and settings are kept; each settings file is backed up once (`*.bak-claudebrain`) first.
 The daemon is started by the hooks and stops itself after 30 idle minutes.
 
-**Optional meaning search** (finds "connection hangs" for "socket timeout"): install `fastembed` into the venv,
-then run `claudebrain rebuild`. A ~70 MB model downloads once.
+**Add meaning search later:** install `fastembed` into the venv, then run `claudebrain rebuild` (downloads the model).
 ```bash
 ~/.claudebrain/venv/bin/pip install fastembed                                 # Linux, macOS
 & "$env:USERPROFILE\.claudebrain\venv\Scripts\pip.exe" install fastembed      # Windows PowerShell
@@ -92,6 +99,9 @@ then run `claudebrain rebuild`. A ~70 MB model downloads once.
 | You are idle for 2 minutes | Background `claude -p` job: better handoff, updated brief, up to 3 lessons (pending) |
 | Once a day, when idle | Proposes merges of near-duplicate memories (pending) |
 | Every 5 minutes | Syncs with a pendrive, if one is set up |
+| Every hour | Sends approved memories back to review if they expired, were marked wrong 3 times, or were shown often but never used |
+| Every week | Writes a backup zip to `~/.claudebrain/backups` (keeps the newest 8) |
+| ClaudeBrain's code changes | The daemon restarts itself when idle; open sessions stay open |
 
 Background jobs use your Claude login and count toward its usage limits: about 1–2 calls per finished session.
 They run with no tools, no MCP and no settings, so they are never recorded. Turns that run `/brain`, `/review` or
@@ -121,6 +131,8 @@ version its own agent (`opus-5-5`); `/brain agents family` switches back. The ag
 
 **Status:** *pending* memories (written by Claude or a background job) are not used until you approve them;
 *approved* ones are recalled; *rejected* ones are kept so they aren't suggested again. `/remember` saves approved.
+An approved memory that expired, was marked wrong 3 times, or was shown 5+ times in 30 days and never used goes back
+to *pending* with its reason; approve it again to keep it. Rejected memories and older versions stay on disk.
 
 ## Commands
 
@@ -130,9 +142,9 @@ and `--edit`, need a terminal). `--profile NAME` before the command acts for ano
 
 | Task | Commands |
 |---|---|
-| See what's going on | `status` · `activity [--json]` · `watch` (live line) · `ui` (memory page: browse, search, approve, edit) |
-| Review memory | `review` (interactive; `--list`) · `approve ID [--scope S]` · `reject ID` · `consolidate [--wait]` |
-| Save memory | `remember TEXT [--type T --scope S]` (default scope: `shared/local` in a project, else `shared/global`) |
+| See what's going on | `status` · `activity [--json]` · `watch` (live line) · `brief --all` (every project) · `ui` (memory manager) · `doctor` |
+| Review memory | `review` (interactive; `--list`) · `approve ID [--scope S] [--claude-md]` · `reject ID` · `consolidate [--wait]` |
+| Save memory | `remember TEXT [--type T --scope S --expires 30d]` (default scope: `shared/local` in a project, else `shared/global`) |
 | Continuity | `brief [--edit]` · `handoff [--edit]` · `plan [--edit]` · `history WORDS` · `history --session ID [--offset N]` |
 | Task board | `tasks` · `tasks add TEXT` · `tasks done ID` |
 | Undo | `undo` (last step) · `--list` · `--dry-run` · `--all` (whole session) · `--force` · `--session ID` |
@@ -140,9 +152,17 @@ and `--edit`, need a terminal). `--profile NAME` before the command acts for ano
 | Agents | `agents` · `agents family` · `agents version` (takes effect at once) |
 | Copied or moved folders | `same` (share memory with the original) · `fork` (own memory) · `relink` · `relink KEY` |
 | Other machines | `init-drive PATH` · `sync [--status]` · `export [DIR]` · `import ZIP [--dry-run]` |
-| Maintenance | `serve` (daemon in the foreground) · `token` · `rebuild` |
+| Maintenance | `serve` (daemon in the foreground) · `token` · `rebuild` · `backup [--list]` |
 
 IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (default `nano`, Notepad on Windows).
+
+**Memory manager** (`claudebrain ui`, opens your browser; `--print` prints the address, which contains your token):
+- **Review:** new memories and ones sent back, with the reason and any nearly identical approved memory. Approve,
+  reject, edit, "Approve + CLAUDE.md", bulk actions. Keys: `j`/`k` move, `a` approve, `c` + CLAUDE.md, `r` reject,
+  `e` edit, `x` select, `/` search.
+- **Memories:** filter by status, type, project and scope; sort by date, use or importance; search by words or meaning;
+  usage stats; change type, scope, importance or expiry.
+- **Projects**, **Tasks** and **Health** (the `doctor` checks, back up now, check memories now).
 
 **Undo** covers Edit, Write, MultiEdit, NotebookEdit and shell commands that change files (`rm`, `mv`, `cp`, `sed -i`,
 `>`, …). A file changed after Claude's step is skipped unless `--force`. Scripts, `git`, `find -delete`, `xargs` and
@@ -160,9 +180,9 @@ Through the `claudebrain` MCP server; Claude uses them on its own, or ask ("sear
 | Tool | Does |
 |---|---|
 | `recall` | Search memory (optionally one scope), including faded memories |
-| `remember` | Save a fact, procedure, preference or lesson; pending until you approve |
+| `remember` | Save a fact, procedure, preference or lesson; pending until you approve. Optional `expires` |
 | `search_history` · `read_session` | Search and read past sessions of this project |
-| `memory_feedback` | Mark a recalled memory useful or wrong (changes its ranking) |
+| `memory_feedback` | Mark a recalled memory useful, wrong (ranked down; after 3, back to review) or outdated (back to review) |
 | `task_add` · `task_done` · `task_list` | The project task board |
 
 **Claude Desktop Chat tab:** no hooks and no project folder, so it only gets these tools, on global memory. Chats
@@ -184,6 +204,9 @@ are not recorded, so they give no lessons or handoffs.
 | `[daemon] notify` | `true` | `false` turns off desktop popups |
 | `[sync] drive_dirs` | `[]` | Your pendrive mounts somewhere unusual |
 | `[consolidate] enabled` | `true` | Stop the daily merge proposals |
+| `[review] wrong_limit` | `3` | How many "wrong" marks send a memory back to review |
+| `[recall] fade_after_days` | `30` | How long an unused memory waits before going back to review |
+| `[backup] every_days` / `keep` / `dir` | `7` / `8` / `~/.claudebrain/backups` | Back up more often, keep more, or use another disk (`0` = off) |
 
 ## Everyday recipes
 
@@ -194,6 +217,9 @@ are not recorded, so they give no lessons or handoffs.
 - **Accept what Claude learned:** `claudebrain review` in a terminal.
 - **Claude believes something wrong:** `claudebrain brief --edit`, or find the memory with `claudebrain ui` and reject it.
 - **Before shutting down or switching machines:** `claudebrain flush --wait`.
+- **A fact that will stop being true:** `/remember staging is down until Friday --expires 3d`.
+- **Make a lesson permanent:** `claudebrain approve ID --claude-md` adds it to the project's `CLAUDE.md`.
+- **Morning overview:** `claudebrain brief --all`.
 - **Moved the project folder:** `claudebrain relink`, then `claudebrain relink KEY` in the new folder.
 
 ## Troubleshooting
@@ -207,6 +233,9 @@ are not recorded, so they give no lessons or handoffs.
 | Two folders share memory by mistake | `claudebrain fork` in the copy |
 | Undo skipped a file | It changed after that step: `undo --force`, or restore it by hand |
 | Search seems stale | `claudebrain rebuild` |
+| Anything else seems off | `claudebrain doctor` lists what's wrong and how to fix it |
+| Memory page says "unauthorized" | Open it with `claudebrain ui`, not a bookmark: the token is part of the address |
+| A memory disappeared from recall | It went back to review (expired, unused or marked wrong): `claudebrain review` shows why |
 | macOS: no popups | System Settings → Notifications → allow Script Editor |
 | Windows: "running scripts is disabled" | `powershell -ExecutionPolicy Bypass -File install-claude.ps1` |
 | Windows: hooks do nothing | Install Git for Windows, then restart Claude Code |
@@ -225,7 +254,7 @@ ClaudeBrain is not a new agent or a wrapper: Claude Code keeps running the loop.
   embedding model once.
 - **MCP server** `claudebrain` (HTTP at `/mcp`; the Chat tab reaches `/mcp/global` through the stdio bridge
   `claudebrain-mcp`).
-- **CLI** `claudebrain`, the three slash commands, and a memory page (`claudebrain ui`).
+- **CLI** `claudebrain`, the three slash commands, and the memory manager (`claudebrain ui`).
 
 | Hook | Does |
 |---|---|
@@ -248,15 +277,20 @@ file that supersedes the old one, which gets an empty `.deleted` tombstone. A SQ
   profiles/<agent>/local/<project>/…     brief/, handoff/, history/ (*.json.gz), lessons, facts
   shared/global/…                        preferences, facts about you
   shared/local/<project>/…               project facts, fixes, tasks
-  cache/ · checkpoints/ · run/ · logs/ · venv/ · bin/
+  cache/ · checkpoints/ · backups/ · run/ · logs/ · venv/ · bin/
 ```
 
 **Recall.** The memory block is built once per session, so every call sends the same bytes and Claude's prompt
 cache keeps hitting; later prompts get only a small delta. Search covers approved facts, procedures, lessons and
 fixes in four layers (profile/local, shared/local, profile/global, shared/global). Ranking combines relevance
 (BM25, fused with meaning search when `fastembed` is installed), importance, recency and use: memories Claude
-actually uses or marks useful rise; ones marked wrong sink. A memory never used after 30 days and 5 showings leaves
-automatic recall but stays searchable; nothing is deleted.
+actually uses or marks useful rise; ones marked wrong sink. Age counts from the last use. An hourly sweep sends stale
+memories back to review (tagged `review:<reason>`); review shows approved memories sharing 60 % of the words (or
+cosine ≥ 0.85 with fastembed) so contradictions are caught.
+
+**Upkeep.** The daemon notes a fingerprint of its code at start; when the files change and nothing runs, it stops and
+the next hook starts the new code, keeping open sessions. Weekly backups are export zips; only old backup zips are
+ever removed, never memory.
 
 **Session review.** When a session closes, the daemon writes a plain handoff, the history archive and an episode
 memory, and queues a job. When you are idle, the job runs `claude -p` (in an empty temp folder, hooks off) and
@@ -292,7 +326,8 @@ claudebrain/          Python package, standard library only (fastembed optional)
   sync.py, archive.py pendrive sync, export / import
   setup_claude.py     shared installer step: hooks, commands, Claude Desktop
   cli.py              `claudebrain` commands
-  ui.html             memory page served by the daemon
+  care.py             review sweep, similar memories, doctor, CLAUDE.md export, backups, self-restart
+  ui.html             memory manager served by the daemon
 commands/             /brain /review /remember (copied to ~/.claude/commands)
 tests/                offline tests
 install-claude.sh     installer for Linux and macOS

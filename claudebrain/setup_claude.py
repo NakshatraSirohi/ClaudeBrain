@@ -95,7 +95,7 @@ def main(argv=None) -> None:
     py = ["-P", "-m", "claudebrain.mcp_stdio"] if o.desktop_home else []
     p = desktop(o.desktop_command, py, {"CLAUDEBRAIN_HOME": o.desktop_home} if o.desktop_home else {})
     print(f"Claude Desktop Chat tab: MCP server claudebrain added to {p} (restart Claude Desktop)" if p
-          else "Claude Desktop not found: skipped the Chat tab")
+          else "Claude Desktop not found (or never opened): skipped the Chat tab; open it once, then run the installer again")
 
 
 if __name__ == "__main__":

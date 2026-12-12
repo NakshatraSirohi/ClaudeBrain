@@ -16,6 +16,20 @@ mkdir -p "$BRAIN/bin" && chmod 700 "$BRAIN"
 "$BRAIN/venv/bin/pip" install -q -e "$HERE"
 PY="$BRAIN/venv/bin/python"
 
+# optional meaning search: CLAUDEBRAIN_EMBED=yes|no skips the question; no terminal means no
+EMBED="${CLAUDEBRAIN_EMBED:-}"
+if "$PY" -c 'import fastembed' 2>/dev/null; then
+  EMBED=installed
+elif [ -z "$EMBED" ] && [ -t 0 ]; then
+  printf 'Install meaning search (fastembed, ~250 MB with its model; finds "connection hangs" for "socket timeout")? [y/N] '
+  read -r EMBED || EMBED=no
+fi
+case "$EMBED" in
+  [yY]*) "$BRAIN/venv/bin/pip" install -q fastembed && EMBED=yes || { echo "fastembed install failed: keyword search only"; EMBED=no; } ;;
+  installed) ;;
+  *) EMBED=no ;;
+esac
+
 # a daemon still running the old code would get requests from the new hooks: stop it, the next hook starts the new one
 OLD="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$BRAIN/run/daemon.json" 2>/dev/null || true)"
 if [ -n "$OLD" ] && ps -p "$OLD" -o command= 2>/dev/null | grep -q claudebrain; then
@@ -39,12 +53,18 @@ claude mcp add -s user -t http claudebrain "http://127.0.0.1:$PORT/mcp" -H "Auth
 "$PY" -m claudebrain.setup_claude --cc "$CC" --cli "$BRAIN/bin/claudebrain" --hook "$BRAIN/bin/claudebrain-hook" \
   --desktop-command "$BRAIN/bin/claudebrain-mcp"
 
+if [ "$EMBED" = yes ]; then
+  echo "downloading the embedding model (once)..."
+  "$BRAIN/bin/claudebrain" rebuild || echo "model download failed: run \`$BRAIN/bin/claudebrain rebuild\` later"
+fi
+
 cat <<EOF
 Installed ClaudeBrain for Claude Code.
   memory + venv : $BRAIN   (daemon on 127.0.0.1:$PORT)
   CLI           : $BRAIN/bin/claudebrain   
   MCP server    : claudebrain (user scope)   hooks: $CC/settings.json (backup: settings.json.bak-claudebrain)
   commands      : /brain /review /remember
+  meaning search: $EMBED   (later: $BRAIN/venv/bin/pip install fastembed && $BRAIN/bin/claudebrain rebuild)
 
 Background model (lessons, consolidation, review): Claude through the \`claude\` CLI and your Claude login
 (Pro plan works, counts toward its usage limits). No API key needed.

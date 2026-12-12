@@ -86,6 +86,7 @@ class TestStoreRecall(Base):
         store.write("other model socket note", "fact", "profile/global", "other", "")
         store.write("user likes zsh", "preference", "shared/global", "m", "")
         db = cache.connect()
+        self.addCleanup(db.close)
         cache.refresh(db)
         cfg = config.load()
         text = recall.build(db, cfg, "m", key, "why does the socket timeout?")[0]
@@ -161,6 +162,7 @@ class TestContinuity(Base):
         self._session(episodes.Episodes(), key)
         store.write("Flask app; run tests with make test.", "brief", "profile/local", "m", key)
         db = cache.connect()
+        self.addCleanup(db.close)
         cache.refresh(db)
         cfg = config.load()
         text = recall.build(db, cfg, "m", key, "hello")[0]
@@ -184,6 +186,7 @@ class TestActivity(Base):
         from claudebrain import server
         config.DEFAULTS["daemon"]["notify"] = False
         b = server.Brain()
+        self.addCleanup(b.db.close)
         self.assertFalse(b.activity()["busy"])
         b._begin("model", "summarizing", model=True)
         a = b.activity()
@@ -301,6 +304,7 @@ class TestHarnessV3(Base):
     def _brain(self):
         from claudebrain import server
         b = server.Brain()
+        self.addCleanup(b.db.close)
         return b
 
     def test_block_is_frozen_and_delta_adds_new(self):

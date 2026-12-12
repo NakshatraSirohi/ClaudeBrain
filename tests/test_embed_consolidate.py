@@ -42,6 +42,7 @@ class TestFixes(Base):
     def test_context_without_cwd_is_an_error_not_daemon_dir(self):
         from claudebrain import server
         b = server.Brain()
+        self.addCleanup(b.db.close)
         b.current = {"profile": "default", "project": "", "cwd": ""}
         with self.assertRaises(ValueError):
             b.context({"session": "s", "query": "x"})
@@ -76,6 +77,7 @@ class TestEmbedConsolidate(Base):
     def _db(self):
         from claudebrain import embed
         db, cfg = cache.connect(), config.load()
+        self.addCleanup(db.close)
         cache.refresh(db)
         return db, cfg, embed.update(db, embed.get(cfg))
 
@@ -120,6 +122,7 @@ class TestEmbedConsolidate(Base):
         from claudebrain import server
         store.write("pending note", "lesson", "shared/local", "p", self.key, status="pending")
         b = server.Brain()
+        self.addCleanup(b.db.close)
         got = b.memories({"status": "pending"})["memories"]
         self.assertEqual(len(got), 1)
         b.review({"id": got[0]["id"], "action": "approve"})

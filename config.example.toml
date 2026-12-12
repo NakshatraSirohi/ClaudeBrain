@@ -44,3 +44,12 @@ enabled = true
 every_hours = 24
 similarity = 0.9
 max_pairs = 5
+
+[review]               # approved memories go back to review (pending), never deleted
+wrong_limit = 3        # after Claude marks one wrong this many times
+sweep_minutes = 60     # how often the daemon checks (expired, wrong, never used)
+
+[backup]
+every_days = 7         # 0 = no automatic backups
+keep = 8               # newest zips kept; 0 = keep all
+dir = ""               # default ~/.claudebrain/backups

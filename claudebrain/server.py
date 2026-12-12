@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import cache, checkpoints, config, consolidate, embed, episodes, history, lessons, project, recall, store, sync
+from . import cache, care, checkpoints, config, consolidate, embed, episodes, history, lessons, project, recall, store, sync
 from .util import atomic_write
 
 MCP_TOOLS = [
@@ -32,7 +32,10 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["text"],
                      "properties": {"text": {"type": "string"},
                                     "type": {"type": "string", "enum": ["fact", "procedure", "preference", "lesson"]},
-                                    "scope": {"type": "string", "enum": list(store.SCOPES)}}}},
+                                    "scope": {"type": "string", "enum": list(store.SCOPES)},
+                                    "expires": {"type": "string", "description": (
+                                        "Only for facts that will stop being true (a running process, an open "
+                                        "branch): when to send it back to review, e.g. 14d or YYYY-MM-DD.")}}}},
     {"name": "search_history",
      "description": ("Search the full archive of your past sessions on this project (what was said, done and "
                      "decided). Use it when the brief or last-session note mentions something you need details on."),
@@ -43,10 +46,12 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["session_id"],
                      "properties": {"session_id": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}}}},
     {"name": "memory_feedback",
-     "description": ("Tell memory that a recalled memory (by the id shown next to it) was useful or wrong. "
-                     "Wrong ones are ranked down; nothing is deleted."),
+     "description": ("Tell memory that a recalled memory (by the id shown next to it) was useful, wrong or "
+                     "outdated. Wrong ones are ranked down; outdated ones (and ones marked wrong several times) "
+                     "go back to the user's review. Nothing is deleted."),
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["id", "verdict"],
-                     "properties": {"id": {"type": "string"}, "verdict": {"type": "string", "enum": ["useful", "wrong"]}}}},
+                     "properties": {"id": {"type": "string"},
+                                    "verdict": {"type": "string", "enum": ["useful", "wrong", "outdated"]}}}},
     {"name": "task_add",
      "description": "Add an item to this project's task board (it lasts across sessions and models).",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["text"],
@@ -129,11 +134,19 @@ class Brain:
         self.tasklock = threading.Lock()
         self.joblock = threading.Lock()       # one background `claude -p` job at a time
         self.last_sync: dict = {}
+        self.code = care.code_version()       # code on disk at start: a change means restart (feature: self-restart)
+        self.last_sweep = 0.0
         cur = config.home() / "run" / "current.json"
         self.current = json.loads(cur.read_text()) if cur.exists() else {"profile": "default", "project": "", "cwd": ""}
         checkpoints.prune()
         embed.get(self.cfg)  # start loading the embedding model (if fastembed is installed)
-        for s in self.eps.open_sessions():  # left over from a previous run
+        mark = config.home() / "run" / "restart.json"
+        try:  # a restart for new code (code_changed): the sessions are still running, keep them
+            keep = time.time() - json.loads(mark.read_text())["at"] < 3600
+        except (OSError, ValueError, KeyError, TypeError):
+            keep = False
+        mark.unlink(missing_ok=True)
+        for s in [] if keep else self.eps.open_sessions():  # left over from a previous run (crash, reboot)
             self.eps.close(s["session"])
 
     # ---- plugin API ----
@@ -392,8 +405,9 @@ class Brain:
             if store.norm(str(a["text"])) in store.known(prof, proj):
                 return "Already in memory; nothing saved."
             kind = a.get("type") if a.get("type") in ("fact", "procedure", "preference", "lesson") else "fact"
+            exp = care.expiry(a.get("expires"))
             m = store.write(str(a["text"])[:2000], kind, scope, prof, proj, status="pending",
-                            created_by=f"{prof}@model")
+                            tags=care.with_expiry([], exp), created_by=f"{prof}@model")
             return f"Saved as pending ({m['id']}); the user will review it."
         if name == "search_history":
             with self.dblock:
@@ -406,8 +420,16 @@ class Brain:
                 hits = [i for (i,) in self.db.execute("SELECT id FROM mem WHERE dead=0") if i.endswith(mid)]
             if len(hits) != 1:
                 raise ValueError(f"no single memory with id {a['id']}")
-            recall.bump(hits, "useful" if a["verdict"] == "useful" else "wrong")
-            return f"Noted: {a['verdict']}."
+            verdict = a["verdict"] if a["verdict"] in ("useful", "outdated") else "wrong"
+            recall.bump(hits, verdict)
+            wrong = recall.load_stats().get(hits[0], {}).get("wrong", 0)
+            if verdict == "outdated" or wrong >= self.cfg["review"]["wrong_limit"]:
+                with self.dblock:
+                    row = self.db.execute("SELECT path, status FROM mem WHERE id=?", hits).fetchone()
+                if row and row[1] == "approved":
+                    care.to_review(store.read(row[0]), "outdated" if verdict == "outdated" else "wrong")
+                    return f"Noted: {verdict}. It is out of recall until the user reviews it."
+            return f"Noted: {verdict}."
         if name == "task_add":
             if not proj:
                 raise ValueError("no project open")
@@ -435,12 +457,43 @@ class Brain:
                 self.sync_now()
                 last_sync = now
             self._embed_step()
+            if now - self.last_sweep > self.cfg["review"]["sweep_minutes"] * 60:
+                self.last_sweep = now
+                self.upkeep()
+            if self.code_changed():
+                log("restart", reason="code changed on disk")
+                break
             if idle > self.cfg["lessons"]["idle_seconds"]:  # only when you are not working, to spare your usage limits
                 if self._lesson_step() is None and not episodes.queue():
                     self.consolidate_now({"wait": True, "due": True})
             if idle > dcfg["idle_timeout_minutes"] * 60 and not self.eps.open_sessions() and not self.tasks:
                 break
         self.shutdown(server)
+
+    def upkeep(self) -> None:
+        """Hourly: doubtful memories back to review; the weekly backup."""
+        try:
+            with self.dblock:
+                cache.refresh(self.db)
+                moved = care.sweep(self.db, self.cfg)
+            if moved:
+                log("review-sweep", **moved)
+                notify("claudebrain: memories to review", ", ".join(f"{n} {r}" for r, n in moved.items()))
+            b = care.backup(self.cfg)
+            if b:
+                log("backup", path=str(b))
+        except OSError as e:
+            log("upkeep-error", error=str(e))
+
+    def code_changed(self) -> bool:
+        """New code on disk (reinstall, update): stop when nothing runs; the next hook starts the new code.
+        Open sessions stay open (they live in run/sessions), so this is invisible to the user."""
+        if self.tasks or care.code_version() == self.code or not self.joblock.acquire(blocking=False):
+            return False
+        self.joblock.release()
+        self.restarting = True
+        atomic_write(config.home() / "run" / "restart.json", json.dumps({"at": time.time()}).encode())
+        return True
 
     def _lesson_step(self) -> bool | None:
         """Process one queued job. True = done (or dropped), None = nothing run."""
@@ -515,33 +568,63 @@ class Brain:
             self.joblock.release()
         return {"merged": len(made), "ids": made, "note": note}
 
-    # ---- memory page (claudebrain ui): list, search and review memories ----
+    # ---- memory manager page (`claudebrain ui`) ----
     def memories(self, d: dict) -> dict:
-        q, status = recall.fts_query(str(d.get("query") or "")), str(d.get("status") or "")
-        where, args = ["m.dead = 0"], []
-        if status in store.STATUSES:
-            where.append("m.status = ?")
-            args.append(status)
-        if q:
-            where.append("fts MATCH ?")
-            args.append(q)
+        """Filter: status, type, scope, project ('-' = global only), query (keyword + meaning), sort."""
+        text = str(d.get("query") or "")
+        q, where, args = recall.fts_query(text), ["m.dead = 0", "m.type NOT IN ('episode')"], []
+        for col, vals in (("status", store.STATUSES), ("type", tuple(store.TYPES)), ("scope", store.SCOPES)):
+            if d.get(col) in vals:
+                where.append(f"m.{col} = ?")
+                args.append(d[col])
+        if d.get("project"):
+            where.append("m.project = ?")
+            args.append("" if d["project"] == "-" else str(d["project"]))
         with self.dblock:
             cache.refresh(self.db)
-            rows = self.db.execute(
-                f"""SELECT m.path FROM mem m JOIN fts ON fts.path = m.path WHERE {" AND ".join(where)}
-                    ORDER BY {"bm25(fts)" if q else "m.created DESC"} LIMIT 300""", args).fetchall()
-        out = []
-        for (p,) in rows:
-            try:
-                m = store.read(p)
-            except (OSError, ValueError, KeyError):
-                continue
-            out.append({k: m[k] for k in ("id", "type", "status", "scope", "profile", "project", "importance",
-                                          "tags", "source", "created_by", "body")})
-        return {"memories": out, "scopes": list(store.SCOPES)}
+            sql = f"SELECT m.id, m.path FROM mem m JOIN fts ON fts.path = m.path WHERE {' AND '.join(where)}"
+            hits = []
+            if q:
+                hits = self.db.execute(sql + " AND fts MATCH ? ORDER BY bm25(fts) LIMIT 300", (*args, q)).fetchall()
+            model = embed.get(self.cfg) if text.strip() else None
+            if model is not None:  # meaning search: add close memories the words missed
+                vrows = self.db.execute(sql.replace("SELECT m.id, m.path", "SELECT m.id, m.path, vec.v").replace(
+                    "JOIN fts ON fts.path = m.path", "JOIN fts ON fts.path = m.path JOIN vec ON vec.path = m.path"),
+                    args).fetchall()
+                seen = {i for i, _ in hits}
+                hits += [r for r, _ in embed.similar(vrows, embed.vector(model, text),
+                                                     self.cfg["embed"]["min_similarity"], 100) if r[0] not in seen]
+            if not text.strip():
+                hits = self.db.execute(sql + " ORDER BY m.created DESC LIMIT 1000", args).fetchall()
+            st, out = recall.load_stats(), []
+            for mid, p in hits:
+                try:
+                    m = store.read(p)
+                except (OSError, ValueError, KeyError):
+                    continue
+                e = st.get(mid, {})
+                row = {k: m[k] for k in ("id", "type", "status", "scope", "profile", "project", "importance",
+                                         "tags", "source", "created_by", "body")}
+                row |= {"created": recall.ulid_ms(mid), "shown": e.get("shown", 0), "used": e.get("used", 0),
+                        "useful": e.get("useful", 0), "wrong": e.get("wrong", 0),
+                        "last_used": e.get("last_used", 0) * 1000, "expires": care.expires_of(m["tags"]),
+                        "reasons": [care.REASONS.get(r, r) for r in care.reasons(m["tags"])]}
+                if m["status"] == "pending" and len(out) < 200:
+                    row["similar"] = [{"id": i, "body": b, "score": sc}
+                                      for i, b, sc in care.similar(self.db, self.cfg, mid, m["body"])]
+                out.append(row)
+            counts = dict(self.db.execute("SELECT status, COUNT(*) FROM mem WHERE dead=0 AND type!='episode' GROUP BY 1"))
+        sort = d.get("sort")
+        if sort == "used":
+            out.sort(key=lambda r: -(r["used"] + 2 * r["useful"]))
+        elif sort == "importance":
+            out.sort(key=lambda r: -r["importance"])
+        elif sort == "old":
+            out.sort(key=lambda r: r["created"])
+        return {"memories": out, "scopes": list(store.SCOPES), "types": list(store.TYPES), "counts": counts,
+                "projects": project.list_projects(), "current": self.current}
 
-    def review(self, d: dict) -> dict:
-        mid, action = str(d.get("id") or ""), d.get("action")
+    def _get(self, mid: str) -> dict:
         if not mid.isalnum():
             raise ValueError("bad id")
         with self.dblock:
@@ -549,22 +632,99 @@ class Brain:
             row = self.db.execute("SELECT path FROM mem WHERE id = ? AND dead = 0", (mid,)).fetchone()
         if not row:
             raise ValueError("no such memory (already changed?)")
-        m, changes = store.read(row[0]), {}
-        if action in ("approve", "reject"):
-            changes["status"] = "approved" if action == "approve" else "rejected"
+        return store.read(row[0])
+
+    def review(self, d: dict) -> dict:
+        """One action on one memory: approve, reject, pending, edit, scope, type, importance, expires, claude_md.
+        Every change writes a new version; the old file stays (tombstoned), nothing is erased."""
+        m, action, changes = self._get(str(d.get("id") or "")), d.get("action"), {}
+        if action == "approve":
+            changes = care.approve_changes(m)
+        elif action == "reject":
+            changes["status"] = "rejected"
+        elif action == "pending":
+            changes["status"] = "pending"
         elif action == "edit" and str(d.get("body") or "").strip():
             changes["body"] = str(d["body"])
         elif action == "scope" and d.get("scope") in store.SCOPES:
+            if d["scope"].endswith("/local") and not m["project"] and not self.current.get("project"):
+                raise ValueError("a project scope needs a project")
             changes["scope"] = d["scope"]
+        elif action == "type" and d.get("type") in store.TYPES and d["type"] not in ("episode", "task"):
+            changes["type"] = d["type"]
+        elif action == "importance":
+            changes["importance"] = max(0.0, min(1.0, float(d.get("importance") or 0)))
+        elif action == "expires":
+            changes["tags"] = care.with_expiry(m["tags"], care.expiry(d.get("expires")))
+        elif action == "claude_md":
+            if m["status"] != "approved":
+                raise ValueError("approve it first")
+            return {"id": m["id"], "claude_md": str(care.claude_md(m))}
         else:
-            raise ValueError("action must be approve, reject, edit (with body) or scope (with scope)")
+            raise ValueError("unknown action")
         new = store.revise(m, self.current.get("profile") or "default", self.current.get("project") or "", **changes)
         return {"id": new["id"], "status": new["status"], "scope": new["scope"]}
 
+    def bulk(self, d: dict) -> dict:
+        ids, done, errors = d.get("ids") or [], 0, []
+        if not isinstance(ids, list) or len(ids) > 500:
+            raise ValueError("ids must be a list (at most 500)")
+        for i in ids:
+            try:
+                self.review({"id": str(i), "action": d.get("action")} | {k: d[k] for k in ("scope",) if k in d})
+                done += 1
+            except ValueError as e:
+                errors.append(f"{str(i)[-6:]}: {e}")
+        return {"done": done, "errors": errors}
+
+    def add(self, d: dict) -> dict:
+        """A memory written by the user on the page: approved at once."""
+        kind = d.get("type") if d.get("type") in ("fact", "procedure", "preference", "lesson") else "fact"
+        key = str(d.get("project") or "")
+        scope = d.get("scope") if d.get("scope") in store.SCOPES else ("shared/local" if key else "shared/global")
+        if scope.endswith("/local") and key not in project.list_projects() and key != self.current.get("project"):
+            raise ValueError("pick a project for a project scope")
+        prof = self.current.get("profile") or "default"
+        m = store.write(str(d.get("text") or "")[:4000], kind, scope, prof, key,
+                        importance=float(d.get("importance") or 0.5),
+                        tags=care.with_expiry([], care.expiry(d.get("expires"))), created_by=f"{prof}@user")
+        return {"id": m["id"]}
+
+    def tasks_api(self, d: dict) -> dict:
+        key, prof = str(d.get("project") or ""), self.current.get("profile") or "default"
+        if not key:
+            raise ValueError("pick a project")
+        if d.get("action") == "add" and str(d.get("text") or "").strip():
+            store.write(str(d["text"])[:500], "task", "shared/local", prof, key, created_by=f"{prof}@user")
+        elif d.get("action") == "done":
+            done_task(key, str(d.get("id") or ""), prof)
+        return {"tasks": [{"id": t["id"][-6:], "body": t["body"]} for t in store.open_tasks(key)]}
+
+    def overview(self, d: dict) -> dict:
+        with self.dblock:
+            cache.refresh(self.db)
+            return {"projects": care.overview(self.db)}
+
+    def doctor(self, d: dict) -> dict:
+        with self.dblock:
+            cache.refresh(self.db)
+            checks = care.doctor(self.cfg, self.db)
+        return {"checks": [{"level": lv, "name": n, "detail": x} for lv, n, x in checks],
+                "backups": [b.name for b in care.backups(self.cfg)]}
+
+    def backup_now(self, d: dict) -> dict:
+        return {"path": str(care.backup(self.cfg, force=True))}
+
+    def sweep_now(self, d: dict) -> dict:
+        with self.dblock:
+            cache.refresh(self.db)
+            return {"moved": care.sweep(self.db, self.cfg)}
+
     def shutdown(self, server) -> None:
         self.stop.set()
-        for s in self.eps.open_sessions():
-            self.eps.close(s["session"])
+        if not getattr(self, "restarting", False):  # a code restart keeps sessions open for the new daemon
+            for s in self.eps.open_sessions():
+                self.eps.close(s["session"])
         self.sync_now()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
@@ -597,8 +757,8 @@ def _handler(brain: Brain, tok: str):
 
         def do_GET(self):
             if self.path == "/api/health":
-                return self._send(200, {"ok": True})
-            if self.path == "/ui":  # static page, no data: it reads the token from the URL #fragment
+                return self._send(200, {"ok": True, "pid": os.getpid(), "code": brain.code})
+            if self.path.split("?")[0] == "/ui":  # static page, no data: it reads the token from the URL #fragment
                 host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
                 if host not in ("127.0.0.1", "localhost"):
                     return self._send(401, {"error": "unauthorized"})
@@ -649,7 +809,10 @@ def _handler(brain: Brain, tok: str):
                       "/api/end": brain.end, "/api/sync": brain.sync_now,
                       "/api/process": brain.process, "/api/checkpoint": brain.checkpoint, "/api/flush": brain.flush,
                       "/api/consolidate": brain.consolidate_now,
-                      "/api/memories": brain.memories, "/api/review": brain.review}.get(self.path)
+                      "/api/memories": brain.memories, "/api/review": brain.review, "/api/bulk": brain.bulk,
+                      "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/overview": brain.overview,
+                      "/api/doctor": brain.doctor, "/api/backup": brain.backup_now,
+                      "/api/sweep": brain.sweep_now}.get(self.path)
                 if not fn:
                     return self._send(404, {"error": "not found"})
                 if not isinstance(d, dict):

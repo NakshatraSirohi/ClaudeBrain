@@ -27,6 +27,18 @@ $Py = Join-Path $Venv "Scripts\python.exe"
 & $Py -m pip install -q -e $Here
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
+# optional meaning search: $env:CLAUDEBRAIN_EMBED = yes|no skips the question
+$Embed = "$env:CLAUDEBRAIN_EMBED"
+& $Py -c "import fastembed" 2>$null
+if ($LASTEXITCODE -eq 0) { $Embed = "installed" }
+elseif (-not $Embed -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+  $Embed = Read-Host 'Install meaning search (fastembed, ~250 MB with its model; finds "connection hangs" for "socket timeout")? [y/N]'
+}
+if ($Embed -match '^[yY]') {
+  & $Py -m pip install -q fastembed
+  if ($LASTEXITCODE -eq 0) { $Embed = "yes" } else { Write-Host "fastembed install failed: keyword search only"; $Embed = "no" }
+} elseif ($Embed -ne "installed") { $Embed = "no" }
+
 # a daemon still running the old code would get requests from the new hooks: stop it, the next hook starts the new one
 $DaemonFile = Join-Path $Brain "run\daemon.json"
 if (Test-Path $DaemonFile) {
@@ -65,12 +77,19 @@ $Fwd = { param($p) $p -replace '\\', '/' }
   --desktop-command $Py --desktop-home $Brain
 if ($LASTEXITCODE -ne 0) { throw "setting up Claude Code failed" }
 
+if ($Embed -eq "yes") {
+  Write-Host "downloading the embedding model (once)..."
+  & (Join-Path $Bin "claudebrain.cmd") rebuild
+  if ($LASTEXITCODE -ne 0) { Write-Host "model download failed: run claudebrain rebuild later" }
+}
+
 Write-Host @"
 Installed ClaudeBrain for Claude Code.
   memory + venv : $Brain   (daemon on 127.0.0.1:$Port)
   CLI           : $Bin\claudebrain.cmd
   MCP server    : claudebrain (user scope)   hooks: $CC\settings.json (backup: settings.json.bak-claudebrain)
   commands      : /brain /review /remember
+  meaning search: $Embed   (later: $Venv\Scripts\pip.exe install fastembed, then claudebrain rebuild)
 
 Background model (lessons, consolidation, review): Claude through the claude CLI and your Claude login
 (Pro plan works, counts toward its usage limits). No API key needed.

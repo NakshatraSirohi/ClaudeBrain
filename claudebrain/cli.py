@@ -9,7 +9,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-from . import archive, cache, checkpoints, config, embed, history, project, server, store, sync
+from . import archive, cache, care, checkpoints, config, embed, history, project, server, store, sync
 
 
 def _current() -> dict:
@@ -42,9 +42,17 @@ def _find(db, prefix, approved=False):
     return hits[0]
 
 
-def _show(m):
+def _show(m, db=None):
     where = m["scope"] + (f" · {m['profile']}" if m["profile"] else "") + (f" · {m['project']}" if m["project"] else "")
-    print(f"[{m['id'][-8:]}] {m['type']} · {where} · importance {m['importance']}\n    {m['body']}")
+    exp = care.expires_of(m["tags"])
+    print(f"[{m['id'][-8:]}] {m['type']} · {where} · importance {m['importance']}" + (f" · expires {exp}" if exp else "")
+          + f"\n    {m['body']}")
+    for r in care.reasons(m["tags"]):
+        print(f"    back in review: {care.REASONS.get(r, r)}")
+    if db is not None and m["status"] == "pending":
+        for oid, body, score in care.similar(db, config.load(), m["id"], m["body"]):
+            print(f"    similar to approved [{oid[-8:]}] ({score:.0%}): {' '.join(body.split())[:200]}"
+                  "  (reject one of them if they disagree)")
 
 
 def _conflicts():
@@ -52,15 +60,29 @@ def _conflicts():
     return [p for r in sync.ROOTS if (h / r).is_dir() for p in (h / r).rglob("*.conflict-*")]
 
 
-def cmd_review(args):
+_open_dbs = []
+
+
+def _db():
+    """Cache connection that main() closes after the command (matters when main runs in-process, as in tests)."""
     db = cache.connect()
+    _open_dbs.append(db)
+    return db
+
+
+def cmd_review(args):
+    db = _db()
+    cache.refresh(db)
+    moved = care.sweep(db, config.load())
+    if moved:
+        print("Moved back to review: " + ", ".join(f"{n} {r}" for r, n in moved.items()) + "\n")
     pending = _pending(db)
     conflicts = _conflicts()
     if not pending and not conflicts:
         return print("Nothing to review.")
     if args.list or not sys.stdin.isatty():
         for m in pending:
-            _show(m)
+            _show(m, db)
         for c in conflicts:
             print(f"[conflict] {c}  (compare with the file without the .conflict-* suffix, then delete one)")
         if pending:
@@ -69,11 +91,16 @@ def cmd_review(args):
         return
     profile, proj = _ctx(args)
     for m in pending:
-        _show(m)
+        _show(m, db)
         while True:
-            a = input("  [a]pprove  [r]eject  [e]dit  [s]cope  [n]ext  [q]uit > ").strip().lower()
-            if a == "a":
-                store.revise(m, profile, proj["key"], status="approved")
+            a = input("  [a]pprove  [c] approve + CLAUDE.md  [r]eject  [e]dit  [s]cope  [n]ext  [q]uit > ").strip().lower()
+            if a in ("a", "c"):
+                new = store.revise(m, profile, proj["key"], **care.approve_changes(m))
+                if a == "c":
+                    try:
+                        print(f"  added to {care.claude_md(new)}")
+                    except ValueError as e:
+                        print(f"  not added: {e}")
             elif a == "r":
                 store.revise(m, profile, proj["key"], status="rejected")
             elif a == "e":
@@ -100,27 +127,36 @@ def cmd_review(args):
 
 
 def cmd_approve(args, status="approved"):
-    db = cache.connect()
+    db = _db()
     m = _find(db, args.id, approved=status == "rejected")
     profile, proj = _ctx(args)
-    changes = {"status": status}
+    changes = care.approve_changes(m) if status == "approved" else {"status": status}
     if getattr(args, "scope", None):
         changes["scope"] = args.scope
     new = store.revise(m, profile, proj["key"], **changes)
     print(f"{status}: {new['body']}  ({new['scope']})")
+    if getattr(args, "claude_md", False):
+        print(f"added to {care.claude_md(new)}")
 
 
 def cmd_remember(args):
     profile, proj = _ctx(args)
     scope = args.scope or ("shared/local" if proj["key"] else "shared/global")
-    m = store.write(" ".join(args.text), args.type, scope, profile, proj["key"], created_by=f"{profile}@user")
-    print(f"remembered ({m['scope']}): {m['body']}")
+    exp = care.expiry(args.expires)
+    m = store.write(" ".join(args.text), args.type, scope, profile, proj["key"], tags=care.with_expiry([], exp),
+                    created_by=f"{profile}@user")
+    print(f"remembered ({m['scope']}{', until ' + exp if exp else ''}): {m['body']}")
+    db = _db()
+    cache.refresh(db)
+    for oid, body, score in care.similar(db, config.load(), m["id"], m["body"]):
+        print(f"  note: similar to [{oid[-8:]}] ({score:.0%}): {' '.join(body.split())[:200]}"
+              f"\n        if it is now wrong: claudebrain reject {oid[-8:]}")
 
 
 def cmd_status(args):
     profile, proj = _ctx(args)
     cfg = config.load()
-    db = cache.connect()
+    db = _db()
     cache.refresh(db)
     print(f"profile : {profile}")
     print(f"project : {proj['key']}  ({proj['root']})")
@@ -225,6 +261,10 @@ def cmd_import(args):
 
 def cmd_note(args):
     """Show or edit this model's project brief / last-session handoff."""
+    if getattr(args, "all", False):
+        db = _db()
+        cache.refresh(db)
+        return print(care.overview_text(db))
     profile, proj = _ctx(args)
     m = store.latest(args.kind, profile, proj["key"])
     if not args.edit:
@@ -247,7 +287,7 @@ def cmd_history(args):
     profile, proj = _ctx(args)
     if args.session:
         return print(history.read_session(profile, proj["key"], args.session, args.offset))
-    db = cache.connect()
+    db = _db()
     cache.refresh(db)
     print(history.search(db, profile, proj["key"], " ".join(args.query)))
 
@@ -279,12 +319,31 @@ def cmd_undo(args):
 
 def cmd_rebuild(args):
     (config.home() / "cache" / "brain.sqlite").unlink(missing_ok=True)
-    db = cache.connect()
+    db = _db()
     cache.refresh(db)
     cfg = config.load()
-    n = embed.update(db, embed.get(cfg, wait=True), cfg["embed"]["model"])
-    print("cache rebuilt" + (f", {n} memories embedded" if n else
+    m = embed.get(cfg, wait=True)
+    n = embed.update(db, m, cfg["embed"]["model"])
+    print("cache rebuilt" + (f", {n} memories embedded" if m else
                              "" if not cfg["embed"]["enabled"] else " (keyword search only: `pip install fastembed` for meaning search)"))
+
+
+def cmd_doctor(args):
+    db = _db()
+    cache.refresh(db)
+    mark = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL", "info": "--  "}
+    checks = care.doctor(config.load(), db)
+    for lvl, name, detail in checks:
+        print(f"[{mark[lvl]}] {name:24} {detail}")
+    if any(lvl == "fail" for lvl, _, _ in checks):
+        sys.exit(1)
+
+
+def cmd_backup(args):
+    cfg = config.load()
+    if args.list:
+        return print("\n".join(str(b) for b in care.backups(cfg)) or "No backups yet.")
+    print(f"backup written: {care.backup(cfg, force=True)}")
 
 
 def cmd_ui(args):
@@ -339,11 +398,14 @@ def main(argv=None):
         a = sub.add_parser(name)
         a.add_argument("id", help="memory id or its last characters' prefix shown in review")
         a.add_argument("--scope", choices=store.SCOPES)
+        if name == "approve":
+            a.add_argument("--claude-md", action="store_true", help="also add it to CLAUDE.md (project, or ~/.claude)")
         a.set_defaults(fn=lambda args, st=st: cmd_approve(args, st))
     m = sub.add_parser("remember", help="save a memory you write yourself (approved)")
     m.add_argument("text", nargs="+")
     m.add_argument("--type", default="fact", choices=["fact", "procedure", "preference", "lesson"])
     m.add_argument("--scope", choices=store.SCOPES)
+    m.add_argument("--expires", help="send it back to review after this: 30d, 2w or YYYY-MM-DD")
     m.set_defaults(fn=cmd_remember)
     rl = sub.add_parser("relink", help="attach this folder to an existing project memory")
     rl.add_argument("key", nargs="?")
@@ -369,6 +431,8 @@ def main(argv=None):
                         ("plan", "this model's latest plan (from plan mode)")):
         b = sub.add_parser(kind, help=f"show or edit {help_}")
         b.add_argument("--edit", action="store_true")
+        if kind == "brief":
+            b.add_argument("--all", action="store_true", help="every project: open tasks, reviews, last session")
         b.set_defaults(fn=cmd_note, kind=kind)
     hs = sub.add_parser("history", help="search past sessions of this project, or read one")
     hs.add_argument("query", nargs="*")
@@ -386,6 +450,10 @@ def main(argv=None):
     u.add_argument("--force", action="store_true", help="also overwrite files changed after that step")
     u.add_argument("--session")
     u.set_defaults(fn=cmd_undo)
+    sub.add_parser("doctor", help="check the whole setup and say what to fix").set_defaults(fn=cmd_doctor)
+    bk = sub.add_parser("backup", help="write a backup zip now (the daemon also makes one weekly)")
+    bk.add_argument("--list", action="store_true")
+    bk.set_defaults(fn=cmd_backup)
     sub.add_parser("rebuild", help="rebuild the search cache from the files").set_defaults(fn=cmd_rebuild)
     ui = sub.add_parser("ui", help="open the memory page in your browser (list, search, approve, edit)")
     ui.add_argument("--print", action="store_true", help="print the URL instead of opening it")
@@ -395,3 +463,6 @@ def main(argv=None):
         args.fn(args)
     except ValueError as e:  # bad input (empty text, unknown id): a message, not a traceback
         sys.exit(str(e))
+    finally:
+        while _open_dbs:
+            _open_dbs.pop().close()

@@ -180,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
 
 <section id="walk">
   <h2><span class="n">2</span>Walkthrough</h2>
-  <p class="lead">One made-up user, one project, three days. Payloads use the real formats the code sends. Click a step, or use Next / ← → keys.</p>
+  <p class="lead">One made-up user, one project, four days. Payloads use the real formats the code sends. Click a step, or use Next / ← → keys.</p>
   <div class="wk">
     <div class="wk-col"><h4>Steps</h4><ul id="steps"></ul></div>
     <div class="wk-col mid">
@@ -312,7 +312,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
 ## Relevant memories      ← FTS5 search (+ meaning search with fastembed)
 - [lesson · shared/local · id K3QZ7X] Run npm install after changing package.json…
 &lt;/memory&gt;</pre>
-  <p>Built once per session (same bytes every call, so Claude's prompt cache keeps hitting). Later prompts get only memories the block lacks. Ranking mixes relevance, importance, recency and use; never-used memories fade from automatic recall after 30 days but stay searchable.</p>
+  <p>Built once per session (same bytes every call, so Claude's prompt cache keeps hitting). Later prompts get only memories the block lacks. Ranking mixes relevance, importance, recency and use; age counts from the last use. Approved memories that expire, go unused for 30 days or are marked wrong 3 times go back to your review with the reason; review also shows nearly identical memories so contradictions get caught. Nothing is deleted without you.</p>
 </section>
 
 <section id="learning">
@@ -369,8 +369,12 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <tr><td><code>/brain tasks [add|done]</code></td><td>task board</td></tr>
     <tr><td><code>/brain relink|same|fork</code></td><td>a project folder was moved or copied</td></tr>
     <tr><td><code>/brain activity|process|flush|end|sync</code></td><td>is a job running? run jobs now, close, sync</td></tr>
+    <tr><td><code>/brain brief --all</code></td><td>every project: last session, open tasks, reviews waiting</td></tr>
+    <tr><td><code>/brain approve &lt;id&gt; --claude-md</code></td><td>approve and add it to CLAUDE.md</td></tr>
+    <tr><td><code>/remember &lt;text&gt; --expires 30d</code></td><td>a memory that comes back to review on that date</td></tr>
+    <tr><td><code>/brain doctor</code>, <code>/brain backup</code></td><td>check the setup; backup zip now (also weekly)</td></tr>
   </table>
-  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory page: search, approve, edit), <code>claudebrain watch</code> (live activity line).</p>
+  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory manager: review, memories, projects, tasks, health), <code>claudebrain watch</code> (live activity line).</p>
 </section>
 
 <section id="settings">
@@ -394,7 +398,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
   config.toml · venv/ · bin/ (claudebrain, claudebrain-hook, claudebrain-mcp)
   profiles/&lt;agent&gt;/{global,local/&lt;project&gt;}/…   opus, sonnet, … (or opus-5-5 …): brief, handoff, history, lessons
   shared/{global,local/&lt;project&gt;}/…              facts, preferences, fixes, tasks
-  checkpoints/ · cache/brain.sqlite · run/ · logs/
+  checkpoints/ · cache/brain.sqlite · backups/ · run/ · logs/
 &lt;project&gt;/.claudebrain-id                            project identity (survives moves and clones)</pre>
 </section>
 
@@ -532,6 +536,19 @@ Fixed the checkout test: added stripe-mock to devDependencies…
 {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
  "params": {"name": "remember", "arguments": {"text": "User prefers answers under 5 lines"}}}
 # saved: shared/global/preferences/01M9….md (pending)`]], file:'claudebrain/mcp_stdio.py'},
+
+{g:'Day 4', t:'Memory keeps itself honest', who:'daemon', path:['daemon','mem'],
+ chat:[{r:'sys',x:'$ claudebrain review --list\nMoved back to review: 1 expired\n\n[7HW31E] fact · shared/local · shop · expires 2026-12-16\n    Staging is down until Friday.\n    back in review: its expiry date passed\n[R5GB5K] fact · shared/local · shop\n    Tests run with vitest, not jest.\n    similar to approved [HMBB7F] (80%): Tests run with jest.  (reject one of them if they disagree)'}],
+ text:`<p>Every hour the daemon checks approved memories. One that <b>expired</b>, was marked <b>wrong</b> 3 times or <b>outdated</b> by Claude, or was shown often but <b>never used</b> goes back to <b>pending</b> with its reason. It leaves recall until you decide. Review also shows an approved memory that says nearly the same, so contradictions get caught. Nothing is deleted: every change is a new file.</p>`,
+ why:'Old facts stop misleading Claude, and you stay in control of what is forgotten.',
+ data:[['Memory file tags',`tags: ["expires:2026-12-16", "review:expired"]   # approve clears both`]], file:'claudebrain/care.py'},
+
+{g:'Day 4', t:'The memory manager', who:'you', path:['user','daemon','mem'],
+ chat:[{r:'sys',x:'$ claudebrain ui\n(opens http://127.0.0.1:47812/ui#<token> in your browser)'},{r:'user',x:'Review tab → keep "vitest", "Send old one to review" on "jest", then "Approve + CLAUDE.md".'},{r:'sys',x:'Added to ~/code/shop/CLAUDE.md'}],
+ text:`<p>One page for everything: <b>Review</b> (reasons, similar memories, bulk actions, keys j/k/a/c/r/e/x), <b>Memories</b> (filters, search by words or meaning, usage stats, type/scope/importance/expiry), <b>Projects</b>, <b>Tasks</b> and <b>Health</b> (the <code>doctor</code> checks, backup now). The token stays in the URL fragment, never sent to a server.</p>`,
+ why:'Approved lessons in CLAUDE.md hold even where ClaudeBrain is not installed.',
+ data:[['Page → daemon',`POST /api/review  {"id": "01M9…R5GB5K", "action": "approve"}
+POST /api/review  {"id": "01M9…R5GB5L", "action": "claude_md"}`]], file:'claudebrain/ui.html'},
 ];
 
 const $ = s => document.querySelector(s);

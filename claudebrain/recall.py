@@ -45,12 +45,19 @@ def bump(ids, field: str, n: int = 1) -> None:
         e = st.setdefault(i, {})
         e[field] = e.get(field, 0) + n
         e["last"] = time.time()
+        if field in ("used", "useful"):
+            e["last_used"] = time.time()
     save_stats(st)
 
 
 def rank(st: dict, mid: str) -> float:
     e = st.get(mid, {})
     return (1 + e.get("used", 0) + 2 * e.get("useful", 0)) / (1 + 0.2 * e.get("shown", 0)) * 0.3 ** e.get("wrong", 0)
+
+
+def fresh(st: dict, mid: str, created_ms: float) -> float:
+    """Age counts from the last time the memory was used, not only from when it was written."""
+    return max(created_ms, st.get(mid, {}).get("last_used", 0) * 1000)
 
 
 def faded(st: dict, mid: str, now_ms: float, days: int) -> bool:
@@ -113,7 +120,7 @@ def memories(db, cfg, profile, project, query, budget, scopes=SCOPES, skip=(), a
         fused = _fuse(_layer(db, scope, profile, project, q) if q else [], vrows)
         rows = [(mid, *v) for mid, v in fused.items()
                 if mid not in skip and not (auto and faded(st, mid, now, rc.get("fade_after_days", 30)))]
-        rows.sort(key=lambda r: -r[5] * (0.5 + r[2]) * rank(st, r[0]) / (1 + (now - r[3]) / DAY / 30))
+        rows.sort(key=lambda r: -r[5] * (0.5 + r[2]) * rank(st, r[0]) / (1 + (now - fresh(st, r[0], r[3])) / DAY / 30))
         for mid, type_, _, _, body, _ in rows:
             ln = line(mid, type_, scope, body)
             if used + tokens(ln) <= share:

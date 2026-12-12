@@ -3,49 +3,129 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>claudebrain memory</title>
+<title>claudebrain</title>
 <style>
-  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; }
-  header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px;
-           display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  h1 { font-size: 16px; margin: 0 12px 0 0; }
-  input, select, button, textarea { font: inherit; padding: 5px 8px; border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+  :root { --bg:#f5f5f2; --card:#fff; --ink:#1c1c1a; --mute:#66645e; --line:#dddbd4; --accent:#b4552d;
+          --ok:#2e7d4f; --warn:#a86b00; --bad:#b3261e; --chip:#efede6; --focus:#2b5fd9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191917; --card:#232320; --ink:#ecebe6; --mute:#a3a198; --line:#3a3934; --accent:#e08a5f;
+            --ok:#6cc08f; --warn:#e0a640; --bad:#f08079; --chip:#2e2d29; --focus:#7aa2ff; } }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1100px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  h1 span { color: var(--accent); }
+  nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  nav button { border: 0; background: none; padding: 7px 12px; border-radius: 6px; color: var(--mute); font-weight: 500; }
+  nav button[aria-selected="true"] { background: var(--chip); color: var(--ink); }
+  .badge { background: var(--accent); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+  input, select, button, textarea { font: inherit; color: inherit; padding: 6px 9px; border: 1px solid var(--line);
+          border-radius: 6px; background: var(--card); }
   button { cursor: pointer; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #2b5fd9; outline-offset: 1px; }
-  main { max-width: 960px; margin: 0 auto; padding: 12px 16px; }
-  .m { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
-  .meta { color: #555; font-size: 12px; margin-bottom: 4px; }
-  .pending { border-left: 4px solid #c58a00; }
-  .rejected { opacity: .6; }
-  .body { white-space: pre-wrap; }
-  .acts { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
-  textarea { width: 100%; min-height: 80px; box-sizing: border-box; }
-  #msg { color: #a00; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ghost { background: none; }
+  button.ok { color: var(--ok); } button.bad { color: var(--bad); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  #search { flex: 1; min-width: 180px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px 16px 60px; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .grow { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
+  .card.sel { outline: 2px solid var(--focus); }
+  .card.pending { border-left: 4px solid var(--warn); }
+  .card.rejected { opacity: .65; }
+  .top { display: flex; gap: 10px; align-items: flex-start; }
+  .top input[type=checkbox] { margin-top: 4px; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--mute); margin-bottom: 4px; }
+  .chip { background: var(--chip); border-radius: 5px; padding: 0 6px; }
+  .chip.why { background: var(--warn); color: #fff; }
+  .body { white-space: pre-wrap; word-break: break-word; }
+  .stats { font-size: 12px; color: var(--mute); margin-top: 6px; }
+  .acts { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .acts select, .acts input { padding: 4px 6px; font-size: 13px; }
+  .sim { margin-top: 8px; border: 1px dashed var(--warn); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  .sim div { display: flex; gap: 8px; align-items: baseline; margin: 3px 0; }
+  .sim span { flex: 1; }
+  textarea { width: 100%; min-height: 90px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+  .proj h3 { margin: 0 0 2px; font-size: 15px; }
+  .path { font-size: 12px; color: var(--mute); word-break: break-all; }
+  .proj details { margin-top: 6px; font-size: 13px; white-space: pre-wrap; }
+  ul.tasks { list-style: none; padding: 0; margin: 6px 0 0; }
+  ul.tasks li { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  ul.tasks li span { flex: 1; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child, td:nth-child(2) { white-space: nowrap; }
+  .lv-ok { color: var(--ok); } .lv-warn { color: var(--warn); } .lv-fail { color: var(--bad); font-weight: 600; } .lv-info { color: var(--mute); }
+  .empty { color: var(--mute); padding: 30px 0; text-align: center; }
+  .help { font-size: 12px; color: var(--mute); margin: 0 0 10px; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); width: min(560px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog label { display: block; margin: 8px 0 3px; font-size: 13px; color: var(--mute); }
+  dialog .row { display: flex; gap: 8px; } dialog .row > * { flex: 1; }
+  dialog select, dialog input { width: 100%; }
+  kbd { background: var(--chip); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  .sr { position: absolute; left: -9999px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>claudebrain memory</h1>
-  <label>Search <input id="q" type="search" placeholder="words…"></label>
-  <label>Status
-    <select id="status">
-      <option value="pending">pending</option>
-      <option value="approved">approved</option>
-      <option value="rejected">rejected</option>
-      <option value="">all</option>
-    </select>
-  </label>
-  <button id="go">Show</button>
-  <span id="count"></span>
-  <span id="msg" role="status"></span>
+  <div class="bar">
+    <h1>claude<span>brain</span></h1>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="review">Review<span id="nrev" class="badge" hidden></span></button>
+      <button role="tab" data-tab="all">Memories</button>
+      <button role="tab" data-tab="projects">Projects</button>
+      <button role="tab" data-tab="tasks">Tasks</button>
+      <button role="tab" data-tab="health">Health</button>
+    </nav>
+    <label class="sr" for="search">Search memories</label>
+    <input id="search" type="search" placeholder="Search memories (words, or meaning with fastembed)…   /">
+    <button class="primary" id="addbtn">+ Add memory</button>
+  </div>
 </header>
-<main id="list" aria-live="polite"></main>
+<main id="main" aria-live="polite"></main>
+<div id="toast" role="status"></div>
+
+<dialog id="adddlg" aria-labelledby="addtitle">
+  <form method="dialog">
+    <h2 id="addtitle" style="margin:0 0 6px;font-size:16px">Add a memory</h2>
+    <label for="a-text">What should Claude remember?</label>
+    <textarea id="a-text" required></textarea>
+    <div class="row">
+      <div><label for="a-type">Type</label><select id="a-type">
+        <option>fact</option><option>procedure</option><option>preference</option><option>lesson</option></select></div>
+      <div><label for="a-imp">Importance</label><select id="a-imp">
+        <option value="0.3">low</option><option value="0.5" selected>normal</option><option value="0.8">high</option></select></div>
+    </div>
+    <div class="row">
+      <div><label for="a-proj">Project</label><select id="a-proj"></select></div>
+      <div><label for="a-scope">Who sees it</label><select id="a-scope">
+        <option value="shared">every Claude model</option><option value="profile">only the current model</option></select></div>
+    </div>
+    <label for="a-exp">Back to review after (optional: 30d, 2w, 2027-01-31)</label>
+    <input id="a-exp" placeholder="never">
+    <div class="acts" style="justify-content:flex-end">
+      <button value="cancel" formnovalidate class="ghost">Cancel</button>
+      <button value="ok" class="primary">Save (approved)</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 "use strict";
-// The token comes in the #fragment (never sent to any server); drop it from the address bar.
+// The token comes in the #fragment (never sent to a server); drop it from the address bar.
 const TOKEN = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
-let SCOPES = [];
+history.replaceState(null, "", location.pathname + location.search);
+const S = { tab: "review", status: "", type: "", scope: "", project: "", sort: "new", sel: new Set(), focus: 0,
+            data: null, taskProj: "" };
+const $ = id => document.getElementById(id);
+const TYPES = ["fact", "procedure", "preference", "lesson", "fix"];
 
 async function api(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json",
@@ -54,60 +134,276 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
   return d;
 }
-
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
-  Object.assign(e, props || {});
-  for (const k of kids) e.append(k);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (/^(aria|data)[A-Z]/.test(k)) e.setAttribute(k.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), v);
+    else e[k] = v;
+  }
+  for (const k of kids) if (k != null && k !== false) e.append(k);
   return e;
 }
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg; t.style.background = bad ? "var(--bad)" : ""; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), bad ? 5000 : 2200);
+}
+const when = ms => ms ? new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "never";
+const projName = k => !k ? "global" : (S.data && S.data.projects[k]) || k.replace(/-[0-9a-f]{16}$/, "");
 
-async function act(id, body) {
-  document.getElementById("msg").textContent = "";
-  try { await api("/api/review", Object.assign({ id }, body)); await load(); }
-  catch (e) { document.getElementById("msg").textContent = e.message; }
+async function act(id, body, msg) {
+  try { const r = await api("/api/review", Object.assign({ id }, body)); toast(msg || "Saved"); await load(); return r; }
+  catch (e) { toast(e.message, true); }
+}
+async function approveMd(id, already) {
+  let mid = id;
+  if (!already) { const r = await act(id, { action: "approve" }, "Approved"); if (!r) return; mid = r.id; }
+  try { toast("Added to " + (await api("/api/review", { id: mid, action: "claude_md" })).claude_md); }
+  catch (e) { toast(e.message, true); }
 }
 
-function card(m) {
-  const where = [m.type, m.scope, m.profile, m.project, "importance " + m.importance, m.status].filter(Boolean).join(" · ");
-  const merge = typeof m.source === "string" && m.source.startsWith("merge:") ? " · merges " + m.source.slice(6) : "";
+// ---------- one memory ----------
+function card(m, i) {
+  const box = el("input", { type: "checkbox", checked: S.sel.has(m.id), ariaLabel: "Select memory " + m.id.slice(-6) });
+  box.onchange = () => { box.checked ? S.sel.add(m.id) : S.sel.delete(m.id); renderBulk(); };
+  const meta = el("div", { className: "meta" },
+    el("span", { className: "chip", textContent: m.type }),
+    el("span", { className: "chip", textContent: projName(m.project) }),
+    el("span", { className: "chip", textContent: m.scope.startsWith("profile") ? "only " + (m.profile || "one model") : "all models" }),
+    m.status !== "approved" && el("span", { className: "chip", textContent: m.status }),
+    m.importance >= 0.7 && el("span", { className: "chip", textContent: "important" }),
+    m.expires && el("span", { className: "chip", textContent: "until " + m.expires }),
+    ...m.reasons.map(r => el("span", { className: "chip why", textContent: "back in review: " + r })),
+    el("span", { textContent: "#" + m.id.slice(-6) + " · " + when(m.created) + " · by " + (m.created_by || "?") }));
   const body = el("div", { className: "body", textContent: m.body });
+  const c = el("article", { className: "card " + m.status + (i === S.focus ? " sel" : "") },
+    el("div", { className: "top" }, box, el("div", { style: "flex:1;min-width:0" }, meta, body)));
+  c.onclick = e => { if (!e.target.closest("button,input,select,textarea,summary")) { S.focus = i; markFocus(); } };
+  const mem = TYPES.includes(m.type);  // brief, handoff, plan, task: notes, not reviewable memories
+  if (mem && (m.shown || m.status === "approved"))
+    c.append(el("div", { className: "stats", textContent:
+      `recalled ${m.shown}× · used ${m.used}× · useful ${m.useful} · wrong ${m.wrong} · last used ${when(m.last_used)}` }));
+  if (m.similar && m.similar.length) {
+    const sim = el("div", { className: "sim" }, el("strong", { textContent: "Similar approved memory: if they disagree, keep one." }));
+    for (const s of m.similar) sim.append(el("div", {},
+      el("span", { textContent: `#${s.id.slice(-6)} (${Math.round(s.score * 100)}% alike): ${s.body}` }),
+      el("button", { className: "bad", textContent: "Send old one to review", onclick: () => act(s.id, { action: "pending" }, "Old one moved to review") })));
+    c.append(sim);
+  }
   const acts = el("div", { className: "acts" });
-  const c = el("div", { className: "m " + m.status },
-               el("div", { className: "meta", textContent: "[" + m.id.slice(-8) + "] " + where + merge }), body, acts);
-  if (m.status !== "approved") acts.append(el("button", { textContent: "Approve", onclick: () => act(m.id, { action: "approve" }) }));
-  if (m.status !== "rejected") acts.append(el("button", { textContent: "Reject", onclick: () => act(m.id, { action: "reject" }) }));
-  acts.append(el("button", { textContent: "Edit", onclick: () => {
-    const ta = el("textarea", { value: m.body, ariaLabel: "New text" });
+  if (!mem) {
+  } else if (m.status !== "approved") {
+    acts.append(el("button", { className: "ok", textContent: "Approve", onclick: () => act(m.id, { action: "approve" }, "Approved") }));
+    acts.append(el("button", { textContent: "Approve + CLAUDE.md", onclick: () => approveMd(m.id) }));
+  } else {
+    acts.append(el("button", { textContent: "Add to CLAUDE.md", onclick: () => approveMd(m.id, true) }));
+    acts.append(el("button", { textContent: "Send to review", onclick: () => act(m.id, { action: "pending" }, "Moved to review") }));
+  }
+  if (mem && m.status !== "rejected") acts.append(el("button", { className: "bad", textContent: "Reject", onclick: () => act(m.id, { action: "reject" }, "Rejected (kept on disk)") }));
+  const edit = el("button", { textContent: "Edit" });
+  edit.onclick = () => {
+    const ta = el("textarea", { value: m.body, ariaLabel: "Memory text" });
     body.replaceWith(ta);
-    acts.replaceChildren(el("button", { textContent: "Save", onclick: () => act(m.id, { action: "edit", body: ta.value }) }),
-                         el("button", { textContent: "Cancel", onclick: load }));
+    acts.replaceChildren(el("button", { className: "primary", textContent: "Save", onclick: () => act(m.id, { action: "edit", body: ta.value }) }),
+                         el("button", { className: "ghost", textContent: "Cancel", onclick: render }));
     ta.focus();
-  } }));
-  const sel = el("select", { ariaLabel: "Move to scope" }, ...SCOPES.map(s => el("option", { value: s, textContent: s, selected: s === m.scope })));
-  sel.onchange = () => act(m.id, { action: "scope", scope: sel.value });
-  acts.append(sel);
+  };
+  acts.append(edit);
+  if (mem) {
+    const type = el("select", { ariaLabel: "Type" }, ...TYPES.map(t => el("option", { value: t, textContent: "type: " + t, selected: t === m.type })));
+    type.onchange = () => act(m.id, { action: "type", type: type.value });
+    const scope = el("select", { ariaLabel: "Scope" }, ...S.data.scopes.map(s => el("option", { value: s, textContent: s, selected: s === m.scope })));
+    scope.onchange = () => act(m.id, { action: "scope", scope: scope.value });
+    const imp = el("select", { ariaLabel: "Importance" }, ...[["0.3", "low"], ["0.5", "normal"], ["0.8", "high"], ["1", "critical"]]
+      .map(([v, t]) => el("option", { value: v, textContent: "importance: " + t, selected: Math.abs(+v - m.importance) < 0.11 })));
+    imp.onchange = () => act(m.id, { action: "importance", importance: +imp.value });
+    const exp = el("input", { value: m.expires, placeholder: "expires: 30d or date", size: 16, ariaLabel: "Expiry (30d, 2w or YYYY-MM-DD; empty = never)" });
+    exp.onchange = () => act(m.id, { action: "expires", expires: exp.value });
+    acts.append(el("details", {}, el("summary", { textContent: "More", style: "cursor:pointer;color:var(--mute)" }),
+                   el("div", { className: "acts" }, type, scope, imp, exp)));
+  }
+  c.append(acts);
   return c;
 }
 
-async function load() {
-  const list = document.getElementById("list");
-  try {
-    const d = await api("/api/memories", { query: document.getElementById("q").value,
-                                           status: document.getElementById("status").value });
-    SCOPES = d.scopes;
-    list.replaceChildren(...d.memories.map(card));
-    document.getElementById("count").textContent = d.memories.length + " shown";
-    if (!d.memories.length) list.append(el("p", { textContent: "Nothing here." }));
-  } catch (e) {
-    list.replaceChildren(el("p", { textContent: "Cannot load: " + e.message + ". Open the page with `claudebrain ui`." }));
+// ---------- review / memories lists ----------
+function renderBulk() {
+  const b = $("bulk"); if (!b) return;
+  b.hidden = !S.sel.size;
+  $("nsel").textContent = S.sel.size + " selected";
+}
+async function bulk(action) {
+  try { const r = await api("/api/bulk", { ids: [...S.sel], action });
+        toast(`${r.done} done` + (r.errors.length ? `, ${r.errors.length} failed: ${r.errors[0]}` : ""), r.errors.length);
+        S.sel.clear(); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+function filters() {
+  const f = el("div", { className: "filters" });
+  const mk = (key, label, opts) => {
+    const s = el("select", { ariaLabel: label }, el("option", { value: "", textContent: label + ": any" }),
+      ...opts.map(([v, t]) => el("option", { value: v, textContent: t, selected: S[key] === v })));
+    s.onchange = () => { S[key] = s.value; S.focus = 0; load(); };
+    return s;
+  };
+  if (S.tab === "all") f.append(mk("status", "Status", [["approved", "approved"], ["pending", "pending"], ["rejected", "rejected"]]));
+  f.append(mk("type", "Type", [...TYPES, "brief", "handoff", "plan", "task"].map(t => [t, t])),
+           mk("project", "Project", [["-", "global only"], ...Object.entries(S.data.projects)]),
+           mk("scope", "Scope", S.data.scopes.map(s => [s, s])));
+  if (S.tab === "all") {
+    const so = el("select", { ariaLabel: "Sort" }, ...[["new", "newest"], ["old", "oldest"], ["used", "most used"], ["importance", "most important"]]
+      .map(([v, t]) => el("option", { value: v, textContent: "sort: " + t, selected: S.sort === v })));
+    so.onchange = () => { S.sort = so.value; load(); };
+    f.append(so);
   }
+  f.append(el("span", { className: "grow" }),
+    el("button", { className: "ghost", textContent: "Select all", onclick: () => { S.data.memories.forEach(m => S.sel.add(m.id)); render(); } }),
+    el("span", { id: "bulk", hidden: true },
+      el("span", { id: "nsel", style: "margin-right:6px" }),
+      el("button", { className: "ok", textContent: "Approve", onclick: () => bulk("approve") }), " ",
+      el("button", { className: "bad", textContent: "Reject", onclick: () => bulk("reject") }), " ",
+      S.tab === "all" && el("button", { textContent: "To review", onclick: () => bulk("pending") }), " ",
+      el("button", { className: "ghost", textContent: "Clear", onclick: () => { S.sel.clear(); render(); } })));
+  return f;
+}
+function renderList() {
+  const d = S.data;
+  const head = S.tab === "review"
+    ? el("p", { className: "help" }, "New memories wait here, and approved ones come back here when they expire, go unused, or Claude marks them wrong. Nothing is ever deleted; rejected ones stay on disk. Keys: ",
+        el("kbd", { textContent: "j" }), " ", el("kbd", { textContent: "k" }), " move · ", el("kbd", { textContent: "a" }), " approve · ",
+        el("kbd", { textContent: "c" }), " approve + CLAUDE.md · ", el("kbd", { textContent: "r" }), " reject · ",
+        el("kbd", { textContent: "e" }), " edit · ", el("kbd", { textContent: "x" }), " select · ", el("kbd", { textContent: "/" }), " search")
+    : el("p", { className: "help", textContent: `${d.counts.approved || 0} approved · ${d.counts.pending || 0} pending · ${d.counts.rejected || 0} rejected · showing ${d.memories.length}` });
+  $("main").replaceChildren(head, filters(), ...(d.memories.length ? d.memories.map(card)
+    : [el("p", { className: "empty", textContent: S.tab === "review" ? "Nothing to review." : "No memories match." })]));
+  renderBulk();
+}
+function markFocus() {
+  const cards = document.querySelectorAll(".card");
+  cards.forEach((c, i) => c.classList.toggle("sel", i === S.focus));
+  if (cards[S.focus]) cards[S.focus].scrollIntoView({ block: "nearest" });
 }
 
-document.getElementById("go").onclick = load;
-document.getElementById("q").onkeydown = e => { if (e.key === "Enter") load(); };
-document.getElementById("status").onchange = load;
-load();
+// ---------- projects / tasks / health ----------
+async function renderProjects() {
+  const { projects } = await api("/api/overview");
+  $("main").replaceChildren(el("p", { className: "help", textContent: "Every project with memory, most recent session first." }),
+    projects.length ? el("div", { className: "grid" }, ...projects.map(p => el("div", { className: "card proj" },
+      el("h3", { textContent: p.name }), el("div", { className: "path", textContent: p.path || "(folder not known on this machine)" }),
+      el("div", { className: "meta", style: "margin-top:6px" },
+        el("span", { className: "chip", textContent: "last session: " + (p.last || "none yet") }),
+        el("span", { className: "chip", textContent: p.tasks.length + " open task(s)" }),
+        p.pending && el("span", { className: "chip why", textContent: p.pending + " to review" })),
+      p.tasks.length && el("ul", { className: "tasks" }, ...p.tasks.slice(0, 5).map(t => el("li", {}, el("span", { textContent: t.body })))),
+      p.handoff && el("details", {}, el("summary", { textContent: "Last session note", style: "cursor:pointer" }), p.handoff),
+      el("div", { className: "acts" },
+        p.pending && el("button", { className: "primary", textContent: "Review", onclick: () => { S.project = p.key; show("review"); } }),
+        el("button", { textContent: "Memories", onclick: () => { S.project = p.key; S.status = ""; show("all"); } }),
+        el("button", { textContent: "Tasks", onclick: () => { S.taskProj = p.key; show("tasks"); } })))))
+    : el("p", { className: "empty", textContent: "No projects yet." }));
+}
+async function renderTasks() {
+  if (!S.data) S.data = await api("/api/memories", { status: "pending" });
+  const projs = S.data.projects;
+  S.taskProj = S.taskProj || S.data.current.project || Object.keys(projs)[0] || "";
+  const sel = el("select", { ariaLabel: "Project" }, ...Object.entries(projs).map(([k, n]) => el("option", { value: k, textContent: n, selected: k === S.taskProj })));
+  sel.onchange = () => { S.taskProj = sel.value; renderTasks(); };
+  const input = el("input", { placeholder: "New task…", ariaLabel: "New task", style: "flex:1" });
+  const list = el("ul", { className: "tasks" });
+  const draw = tasks => list.replaceChildren(...(tasks.length ? tasks.map(t => el("li", {},
+      el("span", { textContent: t.body }), el("small", { textContent: "#" + t.id, style: "color:var(--mute)" }),
+      el("button", { className: "ok", textContent: "Done", onclick: () => call("done", { id: t.id }) })))
+    : [el("li", { className: "empty", textContent: "No open tasks." })]));
+  const call = async (action, extra) => {
+    try { draw((await api("/api/tasks", Object.assign({ project: S.taskProj, action }, extra))).tasks); }
+    catch (e) { toast(e.message, true); }
+  };
+  const add = el("form", { className: "filters" }, sel, input, el("button", { className: "primary", textContent: "Add task" }));
+  add.onsubmit = e => { e.preventDefault(); if (input.value.trim()) { call("add", { text: input.value }); input.value = ""; } };
+  $("main").replaceChildren(el("p", { className: "help", textContent: "The project's task board, shared by every Claude model and session." }), add, list);
+  if (S.taskProj) call("list"); else draw([]);
+}
+async function renderHealth() {
+  const d = await api("/api/doctor");
+  const icon = { ok: "✓", warn: "!", fail: "✗", info: "–" };
+  const run = (path, msg) => async () => { try { toast(msg(await api(path))); renderHealth(); refreshBadge(); } catch (e) { toast(e.message, true); } };
+  $("main").replaceChildren(
+    el("div", { className: "filters" },
+      el("button", { textContent: "Back up now", onclick: run("/api/backup", r => "Backup written: " + r.path) }),
+      el("button", { textContent: "Check memories for review now", onclick: run("/api/sweep", r => {
+        const n = Object.values(r.moved).reduce((a, b) => a + b, 0); return n ? n + " moved to review" : "Nothing to move"; }) }),
+      el("button", { className: "ghost", textContent: "Refresh", onclick: renderHealth })),
+    el("table", {}, el("tbody", {}, ...d.checks.map(c => el("tr", {},
+      el("td", { className: "lv-" + c.level, textContent: icon[c.level] + " " + c.level }),
+      el("td", { textContent: c.name }), el("td", { textContent: c.detail }))))),
+    el("h3", { textContent: "Backups", style: "font-size:15px;margin:18px 0 6px" }),
+    el("p", { className: "help", textContent: d.backups.length ? d.backups.join(" · ")
+      : "None yet. The daemon writes one every week ([backup] in config.toml)." }));
+}
+
+// ---------- loading, tabs, keys ----------
+async function load() {
+  const review = S.tab === "review";
+  try {
+    S.data = await api("/api/memories", { query: $("search").value, status: review ? "pending" : S.status,
+      type: S.type, scope: S.scope, project: S.project, sort: S.sort });
+    if (review && !$("search").value && !S.type && !S.scope && !S.project) setBadge(S.data.memories.length); else refreshBadge();
+    S.focus = Math.min(S.focus, Math.max(0, S.data.memories.length - 1));
+    renderList();
+  } catch (e) {
+    $("main").replaceChildren(el("p", { className: "empty", textContent: "Cannot load: " + e.message + ". Open this page with `claudebrain ui`." }));
+  }
+}
+function setBadge(n) { const b = $("nrev"); b.hidden = !n; b.textContent = n; }
+async function refreshBadge() { try { setBadge((await api("/api/memories", { status: "pending" })).memories.length); } catch (e) { /* page shows the error */ } }
+function render() { if (S.tab === "review" || S.tab === "all") renderList(); }
+async function show(tab) {
+  S.tab = tab; S.sel.clear(); S.focus = 0;
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  $("search").hidden = !(tab === "review" || tab === "all");
+  try {
+    if (tab === "projects") { refreshBadge(); await renderProjects(); }
+    else if (tab === "tasks") { refreshBadge(); await renderTasks(); }
+    else if (tab === "health") { refreshBadge(); await renderHealth(); }
+    else await load();
+  } catch (e) { $("main").replaceChildren(el("p", { className: "empty", textContent: "Cannot load: " + e.message })); }
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
+let typing; $("search").oninput = () => { clearTimeout(typing); typing = setTimeout(load, 300); };
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey || $("adddlg").open) return;
+  if (e.key === "/") { e.preventDefault(); $("search").focus(); return; }
+  if (!(S.tab === "review" || S.tab === "all") || !S.data || !S.data.memories.length) return;
+  const cards = document.querySelectorAll(".card"), m = S.data.memories[S.focus];
+  const click = label => { const b = [...cards[S.focus].querySelectorAll("button")].find(x => x.textContent === label); if (b) b.click(); };
+  if (e.key === "j") { S.focus = Math.min(S.focus + 1, S.data.memories.length - 1); markFocus(); }
+  else if (e.key === "k") { S.focus = Math.max(S.focus - 1, 0); markFocus(); }
+  else if (e.key === "a") click("Approve");
+  else if (e.key === "c") click("Approve + CLAUDE.md");
+  else if (e.key === "r") click("Reject");
+  else if (e.key === "e") { e.preventDefault(); click("Edit"); }
+  else if (e.key === "x") { S.sel.has(m.id) ? S.sel.delete(m.id) : S.sel.add(m.id); cards[S.focus].querySelector("input").checked = S.sel.has(m.id); renderBulk(); }
+});
+
+// ---------- add dialog ----------
+$("addbtn").onclick = async () => {
+  try { if (!S.data) S.data = await api("/api/memories", { status: "pending" }); } catch (e) { return toast(e.message, true); }
+  const want = S.project && S.project !== "-" ? S.project : S.data.current.project;
+  $("a-proj").replaceChildren(el("option", { value: "", textContent: "none: about you, every project" }),
+    ...Object.entries(S.data.projects).map(([k, n]) => el("option", { value: k, textContent: n, selected: k === want })));
+  $("adddlg").showModal(); $("a-text").focus();
+};
+$("adddlg").addEventListener("close", async () => {
+  if ($("adddlg").returnValue !== "ok") return;
+  const proj = $("a-proj").value;
+  try {
+    await api("/api/add", { text: $("a-text").value, type: $("a-type").value, importance: +$("a-imp").value,
+      project: proj, scope: $("a-scope").value + (proj ? "/local" : "/global"), expires: $("a-exp").value });
+    $("a-text").value = ""; $("a-exp").value = ""; toast("Memory saved");
+    if (S.tab === "all" || S.tab === "review") load();
+  } catch (e) { toast(e.message, true); }
+});
+
+show(new URLSearchParams(location.search).get("tab") || "review");
 </script>
 </body>
 </html>
