@@ -1,5 +1,5 @@
-"""Tests for the undo/context fixes and phases 6-7 (embeddings, consolidation, procedures, GUI API).
-A fake embedder stands in for fastembed, so nothing is downloaded. Needs numpy for the phase 6-7 part."""
+"""Tests for undo/context edge cases, embeddings, consolidation, procedures and the memory page API.
+A fake embedder stands in for fastembed, so nothing is downloaded. The embedding tests need numpy."""
 import importlib.util
 import sys
 import unittest
@@ -59,7 +59,7 @@ class FakeEmbed:
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy not installed")
-class TestPhase6And7(Base):
+class TestEmbedConsolidate(Base):
     def setUp(self):
         super().setUp()
         from claudebrain import embed

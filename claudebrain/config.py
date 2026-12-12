@@ -27,9 +27,9 @@ DEFAULTS = {
     "daemon": {"port": 47812, "idle_timeout_minutes": 30, "notify": True},
     "lessons": {"idle_seconds": 120, "model": "", "verify": True,
                 "claude_cli": True},  # background jobs ask Claude through the `claude` CLI (your login)
-    # phase 6: used only if `fastembed` is installed; otherwise recall stays keyword-only
+    # meaning search: used only if `fastembed` is installed; otherwise recall stays keyword-only
     "embed": {"enabled": True, "model": "BAAI/bge-small-en-v1.5", "min_similarity": 0.6},
-    # phase 7: merge near-duplicate memories (model call, result pending until you approve)
+    # merge near-duplicate memories (model call, result pending until you approve)
     "consolidate": {"enabled": True, "every_hours": 24, "similarity": 0.9, "max_pairs": 5},
 }
 

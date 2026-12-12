@@ -1,4 +1,4 @@
-"""Phase 7: consolidation. Find near-duplicate approved memories (same type, scope, profile, project)
+"""Consolidation. Find near-duplicate approved memories (same type, scope, profile, project)
 and ask the model to merge each pair into one note. The merge is saved as PENDING with
 source "merge:<id>,<id>"; approving it (any review path, see store.revise) retires the originals.
 Similarity: embedding cosine when available, else word overlap (Jaccard).

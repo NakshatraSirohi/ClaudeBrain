@@ -1,4 +1,4 @@
-"""Phase 6: optional local embeddings for hybrid recall (keyword + meaning).
+"""Optional local embeddings for hybrid recall (keyword + meaning).
 
 Needs `pip install fastembed` (brings numpy + onnxruntime; the model, ~70 MB, downloads once into
 ~/.claudebrain/cache/models). Without it everything stays keyword-only (FTS5), exactly as before.

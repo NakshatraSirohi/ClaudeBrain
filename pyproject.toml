@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-embed = ["fastembed"]   # phase 6 meaning search; without it recall is keyword-only
+embed = ["fastembed"]   # meaning search; without it recall is keyword-only
 
 [project.scripts]
 claudebrain = "claudebrain.cli:main"

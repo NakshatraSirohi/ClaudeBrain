@@ -132,7 +132,7 @@ class Brain:
         cur = config.home() / "run" / "current.json"
         self.current = json.loads(cur.read_text()) if cur.exists() else {"profile": "default", "project": "", "cwd": ""}
         checkpoints.prune()
-        embed.get(self.cfg)  # phase 6: start loading the embedding model (if fastembed is installed)
+        embed.get(self.cfg)  # start loading the embedding model (if fastembed is installed)
         for s in self.eps.open_sessions():  # left over from a previous run
             self.eps.close(s["session"])
 
@@ -478,7 +478,7 @@ class Brain:
             log("embed", count=n)
 
     def consolidate_now(self, d: dict | None = None) -> dict:
-        """Phase 7: ask the model to merge near-duplicate memories (results are pending)."""
+        """Ask the model to merge near-duplicate memories (results are pending)."""
         d, c = d or {}, self.cfg["consolidate"]
         if not d.get("wait"):
             threading.Thread(target=self.consolidate_now, args=({"wait": True},), daemon=True).start()
@@ -515,7 +515,7 @@ class Brain:
             self.joblock.release()
         return {"merged": len(made), "ids": made, "note": note}
 
-    # ---- GUI (phase 7): list, search and review memories ----
+    # ---- memory page (claudebrain ui): list, search and review memories ----
     def memories(self, d: dict) -> dict:
         q, status = recall.fts_query(str(d.get("query") or "")), str(d.get("status") or "")
         where, args = ["m.dead = 0"], []
