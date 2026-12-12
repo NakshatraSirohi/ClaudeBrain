@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClaudeBrain — Design Overview</title>
+<style>
+:root{
+  --bg:#0f1420;--panel:#171e2e;--panel2:#1e2739;--line:#2c3850;--text:#e3e8f2;--muted:#9aa6bd;
+  --blue:#4c9aff;--green:#3ecf8e;--amber:#f5b041;--pink:#ff6b9a;--purple:#a78bfa;--cyan:#38d0e0;--red:#ff6b6b;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+code,pre{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace;font-size:13px}
+code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--cyan)}
+pre{background:#0b0f18;border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;line-height:1.45}
+nav{position:fixed;top:0;left:0;bottom:0;width:230px;background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;overflow:auto}
+nav h1{font-size:18px;margin:0 0 4px}
+nav .sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+nav a{display:block;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:6px;font-size:14px}
+nav a:hover{background:var(--panel2);color:var(--text)}
+nav a.active{background:var(--panel2);color:var(--blue);font-weight:600}
+main{margin-left:230px;padding:32px 48px 80px;max-width:1150px}
+section{padding-top:24px;margin-bottom:28px}
+h2{font-size:24px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+h2 .n{background:var(--blue);color:#06101f;border-radius:6px;font-size:14px;padding:2px 8px}
+h3{font-size:17px;margin:22px 0 8px;color:var(--cyan)}
+p.lead{color:var(--muted);margin-top:0}
+.hero{background:linear-gradient(135deg,#1c2a4a,#2a1c45 60%,#3a1c35);border:1px solid var(--line);border-radius:14px;padding:30px}
+.hero h1{margin:0 0 8px;font-size:32px}
+.hero p{margin:0;color:#c9d3e6;max-width:780px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.pill{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:999px;padding:4px 12px;font-size:13px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h4{margin:0 0 6px;font-size:15px}
+.card p,.card ul{margin:0;color:var(--muted);font-size:14px}
+.card ul{padding-left:18px}
+.b-blue{border-top:3px solid var(--blue)}.b-green{border-top:3px solid var(--green)}.b-amber{border-top:3px solid var(--amber)}
+.b-pink{border-top:3px solid var(--pink)}.b-purple{border-top:3px solid var(--purple)}.b-cyan{border-top:3px solid var(--cyan)}.b-red{border-top:3px solid var(--red)}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--panel2)}
+td{color:#cdd5e4}
+.note{border-left:4px solid var(--amber);background:rgba(245,176,65,.08);padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;font-size:14px}
+.warn{border-left-color:var(--red);background:rgba(255,107,107,.08)}
+.ok{border-left-color:var(--green);background:rgba(62,207,142,.08)}
+.diagram{background:#0b0f18;border:1px solid var(--line);border-radius:12px;padding:18px;margin:12px 0;overflow:auto}
+.diagram svg{display:block;margin:auto;max-width:100%;height:auto}
+.flow{display:flex;align-items:stretch;flex-wrap:wrap;justify-content:center;row-gap:8px}
+.step{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:130px;text-align:center;font-size:13px}
+.step b{display:block;font-size:14px;margin-bottom:2px}
+.arrow{align-self:center;color:var(--muted);padding:0 8px;font-size:20px}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:4px;font-weight:600;margin-right:4px}
+.t-must{background:rgba(62,207,142,.18);color:var(--green)}
+.t-later{background:rgba(167,139,250,.18);color:var(--purple)}
+.tabs{display:flex;gap:6px;margin:10px 0 0}
+.tabs button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);padding:6px 12px;border-radius:6px 6px 0 0;cursor:pointer;font:inherit;font-size:13px}
+.tabs button.on{color:var(--text);background:#0b0f18}
+.tabpane{display:none}.tabpane.on{display:block}
+.tabpane pre{border-top-left-radius:0;margin-top:-1px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600}
+details p{color:var(--muted);margin:8px 0 0}
+.timeline{position:relative;padding-left:28px}
+.timeline:before{content:"";position:absolute;left:9px;top:4px;bottom:4px;width:2px;background:var(--line)}
+.tl{position:relative;margin-bottom:14px}
+.tl:before{content:"";position:absolute;left:-24px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--c,var(--blue));box-shadow:0 0 0 3px var(--bg)}
+.tl b{color:var(--c,var(--blue))}
+.c-m{color:var(--muted)}.c-a{color:var(--amber)}.c-b{color:var(--blue)}.c-p{color:var(--pink)}
+@media(max-width:900px){nav{display:none}main{margin-left:0;padding:20px}.g2,.g3{grid-template-columns:1fr}}
+</style>
+</head>
+
+<body>
+
+<nav>
+  <h1>🧠 ClaudeBrain</h1>
+  <div class="sub">Memory for Claude Code · tested in a sandbox</div>
+  <a href="#overview">Overview</a>
+  <a href="#arch">Architecture</a>
+  <a href="#hooks">Hooks</a>
+  <a href="#where">Where it works</a>
+  <a href="#memory">Memory types</a>
+  <a href="#recall">Recall</a>
+  <a href="#learning">Learning</a>
+  <a href="#undo">Undo</a>
+  <a href="#isolation">Claude only</a>
+  <a href="#commands">Commands</a>
+  <a href="#layout">Files</a>
+  <a href="#status">Status &amp; next</a>
+</nav>
+
+<main>
+
+<section id="overview">
+  <div class="hero">
+    <h1>ClaudeBrain</h1>
+    <p>Long-term memory for <b>Claude Code</b> (the CLI and the Claude Desktop Code tab), plus memory tools for the Claude Desktop <b>Chat tab</b>.
+    Claude remembers your projects, preferences and past mistakes, learns lessons you approve, and can undo its own file changes without git.</p>
+    <p style="margin-top:10px"><b>Claude only</b>: no other agent, no local or second model, no API key.</p>
+    <div class="pills">
+      <span class="pill">🪝 Claude Code hooks</span><span class="pill">🐍 local Python daemon</span>
+      <span class="pill">🔌 MCP tools</span><span class="pill">🔎 SQLite FTS5 search</span>
+      <span class="pill">🔑 your Claude login (Pro ok)</span><span class="pill">💾 optional pendrive sync</span>
+    </div>
+  </div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card b-blue"><h4>Memory across sessions</h4><p>Each session starts with the project brief, the last handoff, open tasks, your preferences and relevant memories.</p></div>
+    <div class="card b-green"><h4>Lessons you approve</h4><p>After a session Claude proposes 0–3 lessons; a fact check drops claims the record does not back. Nothing is recalled until you approve it.</p></div>
+    <div class="card b-amber"><h4>Undo without git</h4><p>Every Edit/Write and best-effort Bash change is copied first; <code>/brain undo</code> puts it back.</p></div>
+  </div>
+</section>
+
+<section id="arch">
+  <h2><span class="n">1</span>Architecture</h2>
+  <p class="lead">Everything runs on your PC. Background jobs call Claude through the <code>claude</code> CLI with your own login.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 900 300" font-family="system-ui,sans-serif" font-size="13">
+    <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#9aa6bd"/></marker></defs>
+    <rect x="20" y="20" width="260" height="110" rx="10" fill="#171e2e" stroke="#4c9aff"/>
+    <text x="150" y="46" text-anchor="middle" fill="#4c9aff" font-weight="700">Claude Code</text>
+    <text x="150" y="68" text-anchor="middle" fill="#e3e8f2">CLI · Desktop Code tab</text>
+    <text x="150" y="90" text-anchor="middle" fill="#9aa6bd">hooks → claudebrain-hook</text>
+    <text x="150" y="110" text-anchor="middle" fill="#9aa6bd">MCP (http) · /brain /review /remember</text>
+    <rect x="20" y="170" width="260" height="90" rx="10" fill="#171e2e" stroke="#a78bfa"/>
+    <text x="150" y="198" text-anchor="middle" fill="#a78bfa" font-weight="700">Claude Desktop Chat tab</text>
+    <text x="150" y="220" text-anchor="middle" fill="#e3e8f2">no hooks · MCP (stdio)</text>
+    <text x="150" y="240" text-anchor="middle" fill="#9aa6bd">claudebrain-mcp → /mcp/global</text>
+    <rect x="340" y="90" width="240" height="110" rx="10" fill="#171e2e" stroke="#a78bfa"/>
+    <text x="460" y="118" text-anchor="middle" fill="#a78bfa" font-weight="700">claudebrain daemon</text>
+    <text x="460" y="140" text-anchor="middle" fill="#e3e8f2">127.0.0.1:47812 + token</text>
+    <text x="460" y="160" text-anchor="middle" fill="#9aa6bd">/api · /mcp · /mcp/global</text>
+    <text x="460" y="180" text-anchor="middle" fill="#9aa6bd">recall · undo · jobs queue</text>
+    <rect x="640" y="30" width="230" height="80" rx="10" fill="#171e2e" stroke="#38d0e0"/>
+    <text x="755" y="58" text-anchor="middle" fill="#38d0e0" font-weight="700">☁️ Claude</text>
+    <text x="755" y="80" text-anchor="middle" fill="#e3e8f2">claude -p · your login</text>
+    <text x="755" y="98" text-anchor="middle" fill="#9aa6bd">reviews · lessons · merges</text>
+    <rect x="640" y="180" width="230" height="80" rx="10" fill="#171e2e" stroke="#f5b041"/>
+    <text x="755" y="208" text-anchor="middle" fill="#f5b041" font-weight="700">~/.claudebrain</text>
+    <text x="755" y="230" text-anchor="middle" fill="#e3e8f2">Markdown memory files</text>
+    <text x="755" y="248" text-anchor="middle" fill="#9aa6bd">+ SQLite cache · ⇄ pendrive</text>
+    <path d="M280,80 L340,120" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
+    <path d="M280,215 L340,175" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
+    <path d="M580,125 L640,80" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
+    <path d="M580,165 L640,215" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
+  </svg>
+  </div>
+  <div class="note ok">The daemon listens on 127.0.0.1 only; every call except <code>/api/health</code> needs the token (<code>~/.claudebrain/run/token</code>, mode 0600), and the Host header must be local. Hooks never change permissions and never block Claude Code.</div>
+</section>
+
+<section id="hooks">
+  <h2><span class="n">2</span>Hooks</h2>
+  <p class="lead">One small script, <code>claudebrain/claudecode.py</code>, handles every event by calling the daemon's HTTP API.</p>
+  <table>
+    <tr><th>Hook</th><th>What happens</th><th>API</th></tr>
+    <tr><td>SessionStart</td><td>start the daemon if needed; add the memory block (again after <code>/compact</code>)</td><td><code>/api/context</code></td></tr>
+    <tr><td>UserPromptSubmit</td><td>record your prompt; add memories new for it (<code>/brain</code>, <code>/review</code>, <code>/remember</code> left out)</td><td><code>/api/context</code></td></tr>
+    <tr><td>PreToolUse</td><td>Edit, Write, MultiEdit, NotebookEdit, Bash: undo copy</td><td><code>/api/checkpoint</code></td></tr>
+    <tr><td>PostToolUse / PostToolUseFailure</td><td>log the call; known fixes and notes about the file go back to Claude</td><td><code>/api/event</code></td></tr>
+    <tr><td>Stop</td><td>record the reply and which Claude model ran (a wrong first guess is corrected on the next prompt); skipped for <code>/brain</code> turns</td><td><code>/api/context</code></td></tr>
+    <tr><td>PreCompact, SessionEnd</td><td>close the episode: handoff, history archive, queued review</td><td><code>/api/end</code></td></tr>
+  </table>
+</section>
+
+<section id="where">
+  <h2><span class="n">3</span>Where it works</h2>
+  <div class="grid g2">
+    <div class="card b-blue"><h4>Claude Code CLI · Desktop Code tab</h4><ul><li>memory at start and per prompt</li><li>chats recorded → handoffs, lessons</li><li>undo, known fixes, file notes</li><li>MCP tools and commands</li></ul></div>
+    <div class="card b-purple"><h4>Claude Desktop Chat tab</h4><ul><li>MCP tools only: <code>recall</code>, <code>remember</code>, history search</li><li>global memory only (a chat has no project)</li><li>Claude is told to recall at the start</li><li>not recorded: no lessons or handoffs from chats</li></ul></div>
+  </div>
+</section>
+
+<section id="memory">
+  <h2><span class="n">4</span>Memory types</h2>
+  <table>
+    <tr><th>Type</th><th>Example</th><th>Made by</th></tr>
+    <tr><td>handoff</td><td>"Last session: fixed the checkout test…"</td><td>on close (plain), then improved by Claude</td></tr>
+    <tr><td>brief</td><td>"Node shop app; tests: npm test…"</td><td>Claude, per project</td></tr>
+    <tr><td>lesson / procedure</td><td>"Run npm install after changing package.json"</td><td>Claude, pending until approved</td></tr>
+    <tr><td>fix</td><td>"npm test failed with X; fix that worked: Y"</td><td>automatic</td></tr>
+    <tr><td>fact / preference</td><td>"User prefers answers under 5 lines"</td><td>you (<code>/remember</code>) or Claude (<code>remember</code>, pending)</td></tr>
+    <tr><td>task</td><td>"Add discount codes"</td><td><code>/brain tasks add</code>, <code>task_add</code></td></tr>
+    <tr><td>history</td><td>full transcript of each session</td><td>on close; searchable with <code>search_history</code></td></tr>
+  </table>
+  <p>Scopes: <code>profile/local</code>, <code>shared/local</code> (this project), <code>profile/global</code>, <code>shared/global</code> (everywhere). </p>
+  <table>
+    <tr><th>Memory</th><th>Scope</th><th>Who sees it</th></tr>
+    <tr><td><b>Local</b></td><td><code>profile/local</code></td><td>one agent (Claude model family), this project</td></tr>
+    <tr><td><b>Global</b></td><td><code>profile/global</code></td><td>one agent, every project</td></tr>
+    <tr><td><b>Shared</b></td><td><code>shared/local</code>, <code>shared/global</code></td><td>every agent: several agents in one project see the same facts, fixes, tasks</td></tr>
+  </table>
+  <p>Each Claude model family is its own agent (<code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, <code>mythos</code>, …). All versions of a family share it, so an upgrade keeps the memory; the <code>[1m]</code> tag is ignored. <code>/brain agents version</code> gives each version its own agent (<code>opus-5-5</code>); <code>family</code> switches back.</p>
+</section>
+
+<section id="recall">
+  <h2><span class="n">5</span>Recall</h2>
+<pre>&lt;memory&gt;
+## Project brief          ← latest brief for this project
+## Last session           ← latest handoff
+## Open tasks
+## Preferences            ← shared/global preferences
+## Relevant memories      ← FTS5 search (+ meaning search with fastembed)
+- [lesson · shared/local · id K3QZ7X] Run npm install after changing package.json…
+&lt;/memory&gt;</pre>
+  <p>Built once per session (same bytes, cache-friendly). Later prompts get only memories the block lacks. Ranking mixes relevance, importance, recency and use; never-used memories fade from automatic recall after 30 days but stay searchable.</p>
+</section>
+
+<section id="learning">
+  <h2><span class="n">6</span>Learning</h2>
+  <div class="flow">
+    <div class="step"><b>Session ends</b>plain handoff + queued job</div><div class="arrow">→</div>
+    <div class="step"><b>Idle 2 min</b>or <code>/brain process</code></div><div class="arrow">→</div>
+    <div class="step"><b>claude -p</b>handoff, brief, 0–3 lessons</div><div class="arrow">→</div>
+    <div class="step"><b>Fact check</b>2nd call + hard rule</div><div class="arrow">→</div>
+    <div class="step"><b>/review</b>you approve</div>
+  </div>
+  <div class="note">Background calls use your Claude login (Pro works) and count toward its usage limits: about 1–2 calls per finished session, plus an occasional merge of near-duplicate memories. They run with no tools, no MCP, no settings and no saved session. <code>claude_cli = false</code> turns them off; memory, search and undo keep working.</div>
+</section>
+
+<section id="undo">
+  <h2><span class="n">7</span>Undo</h2>
+  <p><code>/brain undo</code> (last step), <code>--all</code> (whole session), <code>--list</code>, <code>--dry-run</code>, <code>--force</code>. Covers Edit/Write/MultiEdit/NotebookEdit and, best effort, Bash <code>rm mv cp sed -i truncate tee &gt; &gt;&gt;</code>. Scripts, variables, <code>$(...)</code>, <code>xargs</code>, git and files over 20 MB are shown as warnings. A file you changed after Claude's step is skipped unless <code>--force</code>. Copies are local, kept 14 days.</p>
+</section>
+
+<section id="isolation">
+  <h2><span class="n">8</span>Claude only</h2>
+  <table>
+    <tr><th>Part</th><th>What runs it</th></tr>
+    <tr><td>Agent</td><td>Claude Code (CLI, Desktop Code tab) · Claude Desktop Chat tab (MCP only)</td></tr>
+    <tr><td>Background jobs</td><td><code>claude -p</code> with your Claude login</td></tr>
+    <tr><td>Home · port</td><td><code>~/.claudebrain</code> (Windows: <code>%USERPROFILE%\.claudebrain</code>) · <code>127.0.0.1:47812</code></td></tr>
+    <tr><td>Install</td><td><code>bash install-claude.sh</code> (Linux, macOS) · <code>install-claude.ps1</code> (Windows)</td></tr>
+    <tr><td>Package</td><td><code>claudebrain</code> in <code>~/.claudebrain/venv</code></td></tr>
+  </table></section>
+
+<section id="commands">
+  <h2><span class="n">9</span>Commands</h2>
+  <table>
+    <tr><th>In Claude Code</th><th>Does</th></tr>
+    <tr><td><code>/review</code>, <code>/brain approve|reject &lt;id&gt;</code></td><td>pending lessons and conflicts</td></tr>
+    <tr><td><code>/remember &lt;text&gt;</code></td><td>save your own memory (approved)</td></tr>
+    <tr><td><code>/brain brief|handoff|plan|history &lt;words&gt;</code></td><td>continuity notes, search past sessions</td></tr>
+    <tr><td><code>/brain undo</code></td><td>put back Claude's file changes</td></tr>
+    <tr><td><code>/brain agents [family|version]</code></td><td>one agent per model family (default) or per version</td></tr>
+    <tr><td><code>/brain tasks [add|done]</code></td><td>task board</td></tr>
+    <tr><td><code>/brain activity|process|flush|end|sync</code></td><td>is a job running? run jobs now, close, sync</td></tr>
+  </table>
+  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory page), <code>claudebrain watch</code>.</p>
+</section>
+
+<section id="layout">
+  <h2><span class="n">10</span>Files</h2>
+<pre>~/.claudebrain/
+  config.toml · venv/ · bin/ (claudebrain, claudebrain-hook, claudebrain-mcp)
+  profiles/&lt;agent&gt;/{global,local/&lt;project&gt;}/…   opus, sonnet, … (or opus-5-5 …): brief, handoff, history, lessons
+  shared/{global,local/&lt;project&gt;}/…              facts, preferences, fixes, tasks
+  checkpoints/ · cache/brain.sqlite · run/ · logs/
+&lt;project&gt;/.claudebrain-id                            project identity (survives moves and clones)</pre>
+</section>
+
+<section id="status">
+  <h2><span class="n">11</span>Status &amp; next</h2>
+  <div class="timeline">
+    <div class="tl" style="--c:var(--green)"><b>Done</b> — hooks, MCP, commands, installer, Chat tab bridge, <code>claude -p</code> jobs; tested live in a sandbox (Claude Code 2.1.327) and installed; agent per family or version; Claude only (renamed to <code>claudebrain</code>); 63 offline tests; meaning search and pendrive sync tested live.</div>
+    <div class="tl" style="--c:var(--amber)"><b>Next</b> — run the new macOS and Windows installers on real machines.</div>
+  </div>
+  <details><summary>Weak spot</summary><p>Memory is only as good as the summaries. The fact check and your review reduce mistakes but do not remove them.</p></details>
+</section>
+
+</main>
+</body>
+</html>

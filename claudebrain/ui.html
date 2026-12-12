@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claudebrain memory</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; }
+  header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px;
+           display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  h1 { font-size: 16px; margin: 0 12px 0 0; }
+  input, select, button, textarea { font: inherit; padding: 5px 8px; border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #2b5fd9; outline-offset: 1px; }
+  main { max-width: 960px; margin: 0 auto; padding: 12px 16px; }
+  .m { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .meta { color: #555; font-size: 12px; margin-bottom: 4px; }
+  .pending { border-left: 4px solid #c58a00; }
+  .rejected { opacity: .6; }
+  .body { white-space: pre-wrap; }
+  .acts { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  textarea { width: 100%; min-height: 80px; box-sizing: border-box; }
+  #msg { color: #a00; }
+</style>
+</head>
+<body>
+<header>
+  <h1>claudebrain memory</h1>
+  <label>Search <input id="q" type="search" placeholder="words…"></label>
+  <label>Status
+    <select id="status">
+      <option value="pending">pending</option>
+      <option value="approved">approved</option>
+      <option value="rejected">rejected</option>
+      <option value="">all</option>
+    </select>
+  </label>
+  <button id="go">Show</button>
+  <span id="count"></span>
+  <span id="msg" role="status"></span>
+</header>
+<main id="list" aria-live="polite"></main>
+<script>
+"use strict";
+// The token comes in the #fragment (never sent to any server); drop it from the address bar.
+const TOKEN = location.hash.slice(1);
+history.replaceState(null, "", location.pathname);
+let SCOPES = [];
+
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json",
+                                "Authorization": "Bearer " + TOKEN }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  for (const k of kids) e.append(k);
+  return e;
+}
+
+async function act(id, body) {
+  document.getElementById("msg").textContent = "";
+  try { await api("/api/review", Object.assign({ id }, body)); await load(); }
+  catch (e) { document.getElementById("msg").textContent = e.message; }
+}
+
+function card(m) {
+  const where = [m.type, m.scope, m.profile, m.project, "importance " + m.importance, m.status].filter(Boolean).join(" · ");
+  const merge = typeof m.source === "string" && m.source.startsWith("merge:") ? " · merges " + m.source.slice(6) : "";
+  const body = el("div", { className: "body", textContent: m.body });
+  const acts = el("div", { className: "acts" });
+  const c = el("div", { className: "m " + m.status },
+               el("div", { className: "meta", textContent: "[" + m.id.slice(-8) + "] " + where + merge }), body, acts);
+  if (m.status !== "approved") acts.append(el("button", { textContent: "Approve", onclick: () => act(m.id, { action: "approve" }) }));
+  if (m.status !== "rejected") acts.append(el("button", { textContent: "Reject", onclick: () => act(m.id, { action: "reject" }) }));
+  acts.append(el("button", { textContent: "Edit", onclick: () => {
+    const ta = el("textarea", { value: m.body, ariaLabel: "New text" });
+    body.replaceWith(ta);
+    acts.replaceChildren(el("button", { textContent: "Save", onclick: () => act(m.id, { action: "edit", body: ta.value }) }),
+                         el("button", { textContent: "Cancel", onclick: load }));
+    ta.focus();
+  } }));
+  const sel = el("select", { ariaLabel: "Move to scope" }, ...SCOPES.map(s => el("option", { value: s, textContent: s, selected: s === m.scope })));
+  sel.onchange = () => act(m.id, { action: "scope", scope: sel.value });
+  acts.append(sel);
+  return c;
+}
+
+async function load() {
+  const list = document.getElementById("list");
+  try {
+    const d = await api("/api/memories", { query: document.getElementById("q").value,
+                                           status: document.getElementById("status").value });
+    SCOPES = d.scopes;
+    list.replaceChildren(...d.memories.map(card));
+    document.getElementById("count").textContent = d.memories.length + " shown";
+    if (!d.memories.length) list.append(el("p", { textContent: "Nothing here." }));
+  } catch (e) {
+    list.replaceChildren(el("p", { textContent: "Cannot load: " + e.message + ". Open the page with `claudebrain ui`." }));
+  }
+}
+
+document.getElementById("go").onclick = load;
+document.getElementById("q").onkeydown = e => { if (e.key === "Enter") load(); };
+document.getElementById("status").onchange = load;
+load();
+</script>
+</body>
+</html>

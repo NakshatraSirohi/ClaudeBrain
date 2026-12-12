@@ -1,0 +1,46 @@
+# ~/.claudebrain/config.toml
+
+# Profiles = agents. Each Claude model family is its own agent automatically (opus, sonnet, haiku, fable, …):
+# its own local + global memory; shared/* is common to all. To merge two families into one agent:
+# [profiles.big]
+# match = ["claude-opus-5-5", "claude-sonnet-5-5"]
+
+[agents]
+per_version = false       # true: each model version is its own agent (opus-4-8, opus-5-5);
+                          # switch with `claudebrain agents version|family` (no restart needed)
+
+[recall]
+budget_tokens = 12000
+preferences_tokens = 1500
+brief_tokens = 2000       # project brief, always in the prompt
+handoff_tokens = 1500     # last-session note, always in the prompt
+plan_tokens = 1500        # saved plan (Claude Code plan mode)
+delta_tokens = 1500       # new memories added to a later message (the session block itself stays fixed)
+fade_after_days = 30      # a never-used memory leaves automatic recall only after this (never deleted)
+shares = { "profile/local" = 0.35, "shared/local" = 0.25, "profile/global" = 0.20, "shared/global" = 0.20 }
+
+[sync]
+interval_minutes = 5
+drive_marker = ".claudebrain-root"
+drive_dirs = []        # extra places to look for the pendrive, e.g. ["/media/you/MYUSB"], ["/Volumes/MYUSB"] or ["E:/"]
+
+[daemon]
+port = 47812           # if you change it, re-run install-claude.sh (MCP url)
+idle_timeout_minutes = 30
+notify = true          # desktop popup when a background job starts/finishes
+
+[lessons]
+idle_seconds = 120     # wait this long after your last activity before using the model for lessons
+verify = true          # second model call fact-checks the handoff/brief/lessons before saving
+claude_cli = true      # background jobs use Claude through the `claude` CLI and your login (Pro plan ok)
+
+[embed]                # meaning search; only used if `pip install fastembed` was done
+enabled = true
+model = "BAAI/bge-small-en-v1.5"   # changing it re-embeds everything (automatic)
+min_similarity = 0.6
+
+[consolidate]          # merge near-duplicate memories; merges stay pending until you approve
+enabled = true
+every_hours = 24
+similarity = 0.9
+max_pairs = 5

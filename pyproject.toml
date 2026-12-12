@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claudebrain"
+version = "0.1.0"
+description = "External memory for Claude Code and Claude Desktop"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+embed = ["fastembed"]   # phase 6 meaning search; without it recall is keyword-only
+
+[project.scripts]
+claudebrain = "claudebrain.cli:main"
+
+[tool.setuptools]
+packages = ["claudebrain"]
+
+[tool.setuptools.package-data]
+claudebrain = ["ui.html"]

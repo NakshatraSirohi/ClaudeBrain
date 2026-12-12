@@ -1,0 +1,31 @@
+# Python build output and caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# virtual environments
+.venv/
+venv/
+
+# per-machine project identity (ClaudeBrain writes one into every project it sees)
+.claudebrain-id
+.claudebrain-root
+.claudebrain-root-test
+
+# runtime state, logs, downloaded models, backups (normally under ~/.claudebrain, never in the repo)
+/run/
+/logs/
+/cache/
+/checkpoints/
+*.log
+*.tgz
+*.zip
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

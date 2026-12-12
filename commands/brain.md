@@ -1,0 +1,6 @@
+---
+description: claudebrain memory (activity | process | flush | status | end | review | approve ID | reject ID | brief | handoff | plan | tasks [add TEXT | done ID] | undo [--list | --all | --dry-run | --force] | history QUERY | history --session ID | relink [KEY] | same | fork | sync [--status] | export [DIR] | import ZIP [--dry-run] | agents [family | version])
+---
+!`"{{PY}}" -m claudebrain $ARGUMENTS`
+
+Show the command output above to the user exactly as it is. Do not run any tools and do not add commentary.
