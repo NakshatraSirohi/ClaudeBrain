@@ -22,7 +22,9 @@ shares = { "profile/local" = 0.35, "shared/local" = 0.25, "profile/global" = 0.2
 [sync]
 interval_minutes = 5
 drive_marker = ".claudebrain-root"
-drive_dirs = []        # extra places to look for the pendrive, e.g. ["/media/you/MYUSB"], ["/Volumes/MYUSB"] or ["E:/"]
+folder = ""            # sync with this folder (any drive, partition or folder); "" = auto-detect marked drives.
+                       # Set it with `claudebrain ui` > Settings or `claudebrain sync --use FOLDER`, which also sets folder_id.
+drive_dirs = []        # auto-detect only: extra places to look, e.g. ["/media/you/MYUSB"], ["/Volumes/MYUSB"] or ["E:/"]
 
 [daemon]
 port = 47812           # if you change it, re-run install-claude.sh (MCP url)

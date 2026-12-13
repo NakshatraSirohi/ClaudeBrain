@@ -1,5 +1,5 @@
 ---
-description: claudebrain memory (activity | process | flush | status | end | review | approve ID | reject ID | brief [--all] | handoff | plan | tasks [add TEXT | done ID] | undo [--list | --all | --dry-run | --force] | history QUERY | history --session ID | relink [KEY] | same | fork | sync [--status] | export [DIR] | import ZIP [--dry-run] | agents [family | version] | doctor | backup)
+description: claudebrain memory (activity | process | flush | status | end | review | approve ID | reject ID | brief [--all] | handoff | plan | tasks [add TEXT | done ID] | undo [--list | --all | --dry-run | --force] | history QUERY | history --session ID | relink [KEY] | same | fork | sync [--status | --use FOLDER | --auto] | export [DIR] | import ZIP [--dry-run] | agents [family | version] | doctor | backup)
 ---
 !`"{{PY}}" -m claudebrain $ARGUMENTS`
 

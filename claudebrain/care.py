@@ -202,6 +202,13 @@ def backups(cfg) -> list:
 def backup(cfg, force: bool = False) -> Path | None:
     """A dated export every `every_days`; keeps the newest `keep` zips (0 = keep all)."""
     b, old = cfg["backup"], backups(cfg)
+    if b.get("dir"):  # a chosen folder on an unplugged drive: skip, never write to its empty mount point
+        from .sync import _mounted
+        d = backup_dir(cfg)
+        if not d.is_dir() or not _mounted(d):
+            if force:
+                raise ValueError(f"backup folder {d} not found: is the drive plugged in?")
+            return None
     if not force and (not b["every_days"] or (old and time.time() - old[0].stat().st_mtime < b["every_days"] * 86400)):
         return None
     if not force and not any(True for _ in store.iter_files()):
@@ -293,6 +300,16 @@ def doctor(cfg, db) -> list:
     n = db.execute("SELECT COUNT(*) FROM mem WHERE dead=0 AND status='pending'").fetchone()[0]
     add("info" if n else "ok", "review", f"{n} memory(ies) waiting (`claudebrain review` or `claudebrain ui`)"
         if n else "nothing waiting")
+    from . import sync
+    found, problem = sync.targets(cfg)
+    if problem:
+        add("warn", "sync folder", problem)
+    elif found:
+        add("ok", "sync folder", ", ".join(str(f) for f in found) + ("" if cfg["sync"].get("folder") else " (auto-detected)"))
+    else:
+        add("info", "sync folder", "none (optional: pick one in `claudebrain ui` > Settings > Sync & backup)")
+    if cfg["backup"].get("dir") and not backup_dir(cfg).is_dir():
+        add("warn", "backup folder", f"{backup_dir(cfg)} not found: is the drive plugged in?")
     bk = backups(cfg)
     if bk:
         age = (time.time() - bk[0].stat().st_mtime) / 86400

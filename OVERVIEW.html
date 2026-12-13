@@ -148,7 +148,7 @@ td{color:#cdd5e4}
     <div class="pills">
       <span class="pill">🪝 Claude Code hooks</span><span class="pill">🐍 local Python daemon (stdlib only)</span>
       <span class="pill">🔌 MCP tools</span><span class="pill">🔎 SQLite FTS5 + optional meaning search</span>
-      <span class="pill">🔑 your Claude login (Pro ok)</span><span class="pill">💾 optional pendrive sync</span>
+      <span class="pill">🔑 your Claude login (Pro ok)</span><span class="pill">💾 optional sync: pendrive, external disk or shared partition</span>
       <span class="pill">🐧 Linux · 🍎 macOS · 🪟 Windows</span>
     </div>
   </div>
@@ -185,7 +185,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <div class="wk-col"><h4>Steps</h4><ul id="steps"></ul></div>
     <div class="wk-col mid">
       <div id="wk-diagram">
-      <svg viewBox="0 0 640 300" font-family="system-ui,sans-serif" role="img" aria-label="Data flow between you, Claude Code, the hooks, the daemon, memory, the pendrive, Claude and the Chat tab">
+      <svg viewBox="0 0 640 300" font-family="system-ui,sans-serif" role="img" aria-label="Data flow between you, Claude Code, the hooks, the daemon, memory, the sync folder, Claude and the Chat tab">
         <defs><marker id="hd" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#4c9aff"/></marker></defs>
         <rect x="4" y="4" width="440" height="292" rx="12" fill="none" stroke="#2c3850" stroke-dasharray="5 5"/>
         <text x="14" y="20" fill="#5d6a82" font-size="11">YOUR PC</text>
@@ -195,7 +195,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
         <g id="n-fs" class="node"><rect x="20" y="120" width="110" height="46" rx="8" style="stroke:#3ecf8e"/><text class="t" x="75" y="141" text-anchor="middle">Project</text><text x="75" y="157" text-anchor="middle">~/work/shop</text></g>
         <g id="n-daemon" class="node"><rect x="230" y="120" width="200" height="46" rx="8" style="stroke:#a78bfa"/><text class="t" x="330" y="141" text-anchor="middle">claudebrain daemon</text><text x="330" y="157" text-anchor="middle">API · MCP · recall · lessons</text></g>
         <g id="n-mem" class="node"><rect x="230" y="210" width="200" height="46" rx="8" style="stroke:#f5b041"/><text class="t" x="330" y="231" text-anchor="middle">~/.claudebrain</text><text x="330" y="247" text-anchor="middle">memory files + SQLite cache</text></g>
-        <g id="n-drive" class="node"><rect x="20" y="210" width="110" height="46" rx="8" style="stroke:#ff6b9a"/><text class="t" x="75" y="231" text-anchor="middle">💾 Pendrive</text><text x="75" y="247" text-anchor="middle">sync bridge</text></g>
+        <g id="n-drive" class="node"><rect x="20" y="210" width="110" height="46" rx="8" style="stroke:#ff6b9a"/><text class="t" x="75" y="231" text-anchor="middle">💾 Sync folder</text><text x="75" y="247" text-anchor="middle">sync bridge</text></g>
         <g id="n-claude" class="node"><rect x="480" y="60" width="145" height="60" rx="10" style="stroke:#38d0e0"/><text class="t" x="552" y="84" text-anchor="middle">☁️ Claude</text><text x="552" y="102" text-anchor="middle">claude -p · your login</text></g>
         <g id="n-win" class="node"><rect x="480" y="200" width="145" height="60" rx="10" style="stroke:#4c9aff"/><text class="t" x="552" y="224" text-anchor="middle">💬 Desktop Chat tab</text><text x="552" y="242" text-anchor="middle">MCP only · global</text></g>
         <path id="flow" d="" fill="none" stroke="#4c9aff" stroke-width="2.5" marker-end="url(#hd)"/>
@@ -246,7 +246,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <rect x="640" y="180" width="230" height="80" rx="10" fill="#171e2e" stroke="#f5b041"/>
     <text x="755" y="208" text-anchor="middle" fill="#f5b041" font-weight="700">~/.claudebrain</text>
     <text x="755" y="230" text-anchor="middle" fill="#e3e8f2">Markdown memory files</text>
-    <text x="755" y="248" text-anchor="middle" fill="#9aa6bd">+ SQLite cache · ⇄ pendrive</text>
+    <text x="755" y="248" text-anchor="middle" fill="#9aa6bd">+ SQLite cache · ⇄ sync folder</text>
     <path d="M280,80 L340,120" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
     <path d="M280,215 L340,175" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
     <path d="M580,125 L640,80" stroke="#9aa6bd" fill="none" marker-end="url(#a)"/>
@@ -347,7 +347,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
 
 <section id="sync">
   <h2><span class="n">11</span>Sync &amp; backups</h2>
-  <p>Memory stays on your machine. To carry it between computers (or a dual-boot), mark a FAT32/exFAT pendrive once with <code>claudebrain init-drive &lt;DRIVE&gt;</code>; the daemon finds it under <code>/media</code>, <code>/run/media</code>, <code>/mnt</code>, <code>/Volumes</code> or drive letters and syncs every 5 minutes.</p>
+  <p>Memory stays on your machine. To carry it between computers or dual-boot systems, choose a sync folder in <code>claudebrain ui</code> &gt; Settings &gt; Sync &amp; backup &gt; <b>Choose folder…</b>, or run <code>claudebrain sync --use FOLDER</code>: a pendrive, a folder on an external disk, or a partition every OS can write. A whole pendrive marked once with <code>claudebrain init-drive &lt;DRIVE&gt;</code> is found on its own. The daemon syncs every 5 minutes. An unplugged drive is waited for, never written into; a changed drive letter is found again by the folder's marker id.</p>
   <ul>
     <li>Decisions use content hashes, never clocks; deletions travel as tombstones.</li>
     <li>Both sides edited the same file: both versions are kept and flagged for <code>/review</code>.</li>
@@ -374,7 +374,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <tr><td><code>/remember &lt;text&gt; --expires 30d</code></td><td>a memory that comes back to review on that date</td></tr>
     <tr><td><code>/brain doctor</code>, <code>/brain backup</code></td><td>check the setup; backup zip now (also weekly)</td></tr>
   </table>
-  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory manager: review, memories, projects, tasks, health), <code>claudebrain watch</code> (live activity line).</p>
+  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory manager: review, memories, projects, tasks, health, settings), <code>claudebrain watch</code> (live activity line).</p>
 </section>
 
 <section id="settings">
@@ -384,7 +384,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <tr><th>Section</th><th>Controls</th></tr>
     <tr><td><code>[agents]</code></td><td>one agent per model family or per version</td></tr>
     <tr><td><code>[recall]</code></td><td>token budgets (brief, handoff, plan, preferences, per-prompt delta), fade-out after 30 days, share per scope</td></tr>
-    <tr><td><code>[sync]</code></td><td>pendrive interval and extra drive folders</td></tr>
+    <tr><td><code>[sync]</code></td><td>sync folder (any drive or partition), interval, extra drive folders</td></tr>
     <tr><td><code>[daemon]</code></td><td>port, idle timeout, desktop popups (<code>notify</code>)</td></tr>
     <tr><td><code>[lessons]</code></td><td>idle wait before jobs, pinned model, fact check, <code>claude_cli = false</code></td></tr>
     <tr><td><code>[embed]</code></td><td>meaning search on/off and model</td></tr>
@@ -549,6 +549,20 @@ Fixed the checkout test: added stripe-mock to devDependencies…
  why:'Approved lessons in CLAUDE.md hold even where ClaudeBrain is not installed.',
  data:[['Page → daemon',`POST /api/review  {"id": "01M9…R5GB5K", "action": "approve"}
 POST /api/review  {"id": "01M9…R5GB5L", "action": "claude_md"}`]], file:'claudebrain/ui.html'},
+{g:'Day 4', t:'Settings, your way', who:'you', path:['user','daemon','mem'],
+ chat:[{r:'user',x:'Settings tab → Memory & recall → Memory block size 12000 → 15000 → Save.'},{r:'sys',x:'Saved to config.toml; in effect now'}],
+ text:`<p>The <b>Settings</b> tab groups what you can change: Memory &amp; recall, Review &amp; cleanup, Background jobs, Search, Sync &amp; backup, Notifications &amp; daemon, and <b>Advanced</b> for fine-tuning. Each shows its default and range, with Reset. Saving checks every value first, edits only those lines of <code>config.toml</code> (your comments stay) and applies at once, no restart.</p>`,
+ why:'No hunting through a config file, and a typo can never break the daemon.',
+ data:[['config.toml after Save',`# my notes stay here
+[recall]
+budget_tokens = 15000`]], file:'claudebrain/config.py'},
+{g:'Day 4', t:'Sync through any folder', who:'you', path:['user','daemon','drive'],
+ chat:[{r:'user',x:'Settings → Sync & backup → Choose folder… → my shared partition → new subfolder "ClaudeBrain" → Use this folder.'},{r:'sys',x:'✓ usable · 41 GB free\n! same disk as your memory: good for dual boot on one disk, but no protection if this disk fails'},{r:'sys',x:'$ claudebrain sync   (drive unplugged)\n"sync folder /mnt/shared/ClaudeBrain not found: is the drive plugged in and mounted?"'}],
+ text:`<p>The sync folder can be a pendrive, a folder on an external disk, or a partition every OS on a dual-boot machine can write. Choose the same folder in each OS. ClaudeBrain checks it first (writable? mounted? free space?), finds it again if the drive letter changes, and never writes into an unplugged drive's empty mount point. Copy a drive to another one and switch freely: a copy that branched off keeps both versions of a file that differs, never rolling one back.</p>`,
+ why:'No dedicated pendrive needed: memory rides along in a folder you already have.',
+ data:[['config.toml',`[sync]
+folder = "/mnt/shared/ClaudeBrain"
+folder_id = "86edead157744b28"   # found again if the path changes`]], file:'claudebrain/sync.py'},
 ];
 
 const $ = s => document.querySelector(s);

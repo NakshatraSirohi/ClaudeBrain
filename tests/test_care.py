@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from claudebrain import cache, care, cli, config, project, recall, store  # noqa: E402
+from claudebrain import cache, care, cli, config, project, recall, store, sync  # noqa: E402
 import test_core  # noqa: E402
 
 Base = test_core.Base
@@ -202,6 +202,123 @@ class TestUiApi(CareBase):
         self.assertTrue(b.doctor({})["checks"])
         with self.assertRaises(ValueError):
             b.review({"id": "x/../y", "action": "approve"})
+
+
+
+class TestSettings(CareBase):
+    def test_write_keeps_comments_and_validates(self):
+        cf = config.home() / "config.toml"
+        cf.parent.mkdir(parents=True, exist_ok=True)
+        cf.write_text("# my notes\n[recall]\nbudget_tokens = 9000  # tuned\n\n[recall.shares]\nshared/local = 0.25\n"
+                      .replace("shared/local", '"shared/local"'))
+        config.save_settings([{"section": "recall", "key": "budget_tokens", "value": "15000"},
+                              {"section": "daemon", "key": "notify", "value": False},
+                              {"section": "sync", "key": "drive_dirs", "value": ["/media/x", " ", 'E:/q"t']}])
+        text, cfg = cf.read_text(), config.load()
+        self.assertIn("# my notes", text)
+        self.assertEqual(cfg["recall"]["budget_tokens"], 15000)
+        self.assertEqual(cfg["recall"]["shares"]["shared/local"], 0.25)
+        self.assertFalse(cfg["daemon"]["notify"])
+        self.assertEqual(cfg["sync"]["drive_dirs"], ["/media/x", 'E:/q"t'])
+        for bad in ({"section": "recall", "key": "budget_tokens", "value": 5},          # below the limit
+                    {"section": "review", "key": "wrong_limit", "value": 2.5},          # not whole
+                    {"section": "daemon", "key": "port", "value": 1},                   # not editable here
+                    {"section": "lessons", "key": "model", "value": "a\nb = 1"},       # would break the file
+                    {"section": "lessons", "key": "verify", "value": "yes"}):
+            with self.assertRaises(ValueError):
+                config.save_settings([{"section": "daemon", "key": "notify", "value": True}, bad])
+        self.assertFalse(config.load()["daemon"]["notify"], "all or nothing: the good change was not written")
+
+    def test_daemon_applies_in_place(self):
+        b = self.brain()
+        daemon_section = b.cfg["daemon"]
+        view = b.settings({"changes": [{"section": "daemon", "key": "idle_timeout_minutes", "value": 45},
+                                       {"section": "agents", "key": "per_version", "value": True}]})
+        self.assertEqual(daemon_section["idle_timeout_minutes"], 45, "the same dict the background loop holds")
+        vals = {(x["section"], x["key"]): x["value"] for x in view["settings"]}
+        self.assertTrue(vals[("agents", "per_version")])
+        self.assertEqual({x["category"] for x in view["settings"]} >= {"Advanced", "Memory & recall"}, True)
+        config.set_per_version(False)  # the old helper still works through the new writer
+        self.assertFalse(config.load()["agents"]["per_version"])
+
+
+
+class TestStorage(CareBase):
+    def test_chosen_folder_moves_and_unplugs(self):
+        cfg = config.load()
+        disk = self.root / "ext-ssd"
+        disk.mkdir()
+        res = sync.use_folder(cfg, disk, "ClaudeBrain")  # a new subfolder on any drive
+        folder = disk / "ClaudeBrain"
+        self.assertEqual((config.load()["sync"]["folder"], res["marker_id"]), (str(folder), config.load()["sync"]["folder_id"]))
+        store.write("synced fact", "fact", "shared/global", "m", "")
+        self.assertEqual(sync.sync(cfg)["pushed"], 1)
+        # the drive comes back under another name / letter: found again by its marker id
+        moved = self.root / "mnt2" / "Backup"
+        moved.parent.mkdir()
+        folder.rename(moved)
+        cfg["sync"]["drive_dirs"] = [str(moved.parent)]
+        self.assertEqual(sync.targets(cfg), ([moved], ""))
+        # unplugged: nothing found, and nothing is created at the old path
+        moved.rename(self.root / "elsewhere")
+        r = sync.sync(cfg)
+        self.assertEqual(r["status"], "folder-missing")
+        self.assertFalse(folder.exists())
+
+    def test_two_marked_drives_both_sync(self):
+        cfg = config.load()
+        a, b = self.root / "pd1", self.root / "pd2"
+        for d in (a, b):
+            d.mkdir()
+            sync.init_drive(cfg, d)
+        cfg["sync"]["drive_dirs"] = [str(a), str(b), str(a)]  # the same drive listed twice counts once
+        store.write("x", "fact", "shared/global", "m", "")
+        r = sync.sync(cfg)
+        self.assertEqual((len(r["drives"]), r["pushed"]), (2, 2))
+
+    def test_check_folder_refuses_bad_places(self):
+        cfg = config.load()
+        (self.root / "afile").write_text("x")
+        self.home.mkdir(parents=True, exist_ok=True)
+        for path in ("", "relative/dir", self.root / "missing", self.root / "afile", self.home / "sub", self.root):
+            if path == self.home / "sub":
+                path.mkdir()
+            self.assertFalse(sync.check_folder(path, cfg)["ok"], path)
+        self.assertTrue(sync.check_folder(self.home / "sub", cfg, for_backup=True)["ok"])
+        ok = self.root / "ok"
+        ok.mkdir()
+        self.assertTrue(sync.check_folder(ok, cfg)["ok"])
+        if os.name != "nt" and os.geteuid() != 0:
+            ok.chmod(0o500)
+            try:
+                self.assertIn("can't write", " ".join(sync.check_folder(ok, cfg)["problems"]))
+            finally:
+                ok.chmod(0o700)
+        with self.assertRaises(ValueError):
+            sync.use_folder(cfg, ok, "../escape")
+
+    def test_backup_folder_unplugged(self):
+        self.mem("x")
+        cfg = config.load()
+        cfg["backup"]["dir"] = str(self.root / "gone")
+        self.assertIsNone(care.backup(cfg))
+        self.assertFalse((self.root / "gone").exists(), "never created on its own")
+        with self.assertRaises(ValueError):
+            care.backup(cfg, force=True)
+
+    def test_storage_api(self):
+        b = self.brain()
+        d = self.root / "part"
+        d.mkdir()
+        b.sync_now = lambda d=None: {}  # the page starts a first sync in a thread; not needed here
+        self.assertEqual(b.storage({})["mode"], "auto")
+        st = b.storage({"action": "use", "path": str(d)})
+        self.assertEqual((st["mode"], st["found"]), ("folder", [str(d)]))
+        self.assertTrue(b.storage({"action": "browse", "path": str(self.root)})["folders"])
+        self.assertTrue(b.storage({"action": "drives"})["drives"])
+        b.storage({"action": "backup_dir", "path": str(d)})
+        self.assertEqual(b.cfg["backup"]["dir"], str(d))
+        self.assertEqual(b.storage({"action": "auto"})["mode"], "auto")
 
 
 if __name__ == "__main__":

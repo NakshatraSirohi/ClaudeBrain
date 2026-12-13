@@ -170,8 +170,8 @@ def cmd_status(args):
               f"{d['lesson_queue']} session(s) queued for the model")
     except OSError:
         print("daemon  : not running")
-    drive = sync.find_drive(cfg)
-    print(f"pendrive: {drive or 'not found'}")
+    found, problem = sync.targets(cfg)
+    print(f"sync    : {problem or ', '.join(map(str, found)) or 'no sync folder (optional)'}")
     from .lessons import claude_cli
     print(f"model   : {claude_cli(cfg) or 'no `claude` CLI found'} (background jobs run `claude -p`)")
 
@@ -241,8 +241,23 @@ def cmd_relink(args):
 
 def cmd_sync(args):
     cfg = config.load()
+    if args.use:
+        try:
+            chk = sync.use_folder(cfg, args.use, args.new or "")
+        except ValueError as e:
+            sys.exit(f"can't use {args.use}: {e}")
+        for w in chk["warnings"]:
+            print(f"note: {w}")
+        print(f"sync folder: {chk['path']}")
+    elif args.auto:
+        sync.use_auto(cfg)
+        print("sync folder: auto-detect marked drives")
     res = sync.status(cfg) if args.status else sync.sync(cfg)
+    if res.get("status") == "no-drive":
+        res["error"] = "no marked drive found: plug one in, or choose a folder (claudebrain sync --use FOLDER)"
     print(json.dumps(res, indent=1))
+    if res.get("status") not in ("ok", "dry-run", None):
+        sys.exit(1)
 
 
 def cmd_init_drive(args):
@@ -416,6 +431,9 @@ def main(argv=None):
         fn=lambda a: print(f"forked: {project.fork(os.getcwd())}"))
     s = sub.add_parser("sync", help="sync with the pendrive now")
     s.add_argument("--status", action="store_true")
+    s.add_argument("--use", metavar="FOLDER", help="sync with this folder (any drive, partition or folder)")
+    s.add_argument("--new", metavar="NAME", help="with --use: create this subfolder in FOLDER and use it")
+    s.add_argument("--auto", action="store_true", help="back to auto-detecting marked drives")
     s.set_defaults(fn=cmd_sync)
     i = sub.add_parser("init-drive", help="mark a pendrive as the sync bridge")
     i.add_argument("path", type=Path)

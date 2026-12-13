@@ -1,2 +1,2 @@
-"""claudebrain: external memory for Claude (Claude Code and Claude Desktop). See ../README.md (Design)."""
+"""claudebrain: external memory for Claude (Claude Code and Claude Desktop). See ../README.md."""
 __version__ = "0.1.0"

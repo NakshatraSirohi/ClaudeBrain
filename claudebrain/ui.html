@@ -11,6 +11,7 @@
     :root { --bg:#191917; --card:#232320; --ink:#ecebe6; --mute:#a3a198; --line:#3a3934; --accent:#e08a5f;
             --ok:#6cc08f; --warn:#e0a640; --bad:#f08079; --chip:#2e2d29; --focus:#7aa2ff; } }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
   header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
   .bar { max-width: 1100px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -61,6 +62,32 @@
   .lv-ok { color: var(--ok); } .lv-warn { color: var(--warn); } .lv-fail { color: var(--bad); font-weight: 600; } .lv-info { color: var(--mute); }
   .empty { color: var(--mute); padding: 30px 0; text-align: center; }
   .help { font-size: 12px; color: var(--mute); margin: 0 0 10px; }
+  .settings { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 700px) { .settings { grid-template-columns: 1fr; } }
+  .cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 70px; }
+  .cats button { text-align: left; border: 0; background: none; color: var(--mute); }
+  .cats button[aria-current="true"] { background: var(--chip); color: var(--ink); font-weight: 600; }
+  .field { display: grid; grid-template-columns: 1fr 220px; gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  @media (max-width: 700px) { .field { grid-template-columns: 1fr; } }
+  .field label { font-weight: 600; }
+  .field .hint { font-size: 12px; color: var(--mute); grid-column: 1; }
+  .field .ctl { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+  @media (max-width: 700px) { .field .ctl { grid-row: auto; grid-column: 1; } }
+  .field .ctl small { color: var(--mute); font-size: 11px; }
+  .field.dirty label::after { content: " •"; color: var(--accent); }
+  .field.bad input { border-color: var(--bad); }
+  .switch { width: 18px; height: 18px; }
+  .savebar { position: sticky; bottom: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+             padding: 10px 14px; margin-top: 14px; display: flex; gap: 8px; align-items: center; }
+  .store { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; background: var(--card); }
+  .store h3 { margin: 0 0 6px; font-size: 14px; }
+  .pick { display: grid; grid-template-columns: 200px 1fr; gap: 12px; min-height: 300px; }
+  .pick .drv button, .pick .dirs button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; }
+  .pick .drv button:hover, .pick .dirs button:hover { background: var(--chip); }
+  .pick .dirs { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+  .probs { font-size: 13px; margin: 6px 0; } .probs .p { color: var(--bad); } .probs .w { color: var(--warn); }
+  #pickdlg { width: min(760px, 94vw); }
+  .warnbox { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
   #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
            padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   #toast.show { opacity: 1; }
@@ -83,6 +110,7 @@
       <button role="tab" data-tab="projects">Projects</button>
       <button role="tab" data-tab="tasks">Tasks</button>
       <button role="tab" data-tab="health">Health</button>
+      <button role="tab" data-tab="settings">Settings</button>
     </nav>
     <label class="sr" for="search">Search memories</label>
     <input id="search" type="search" placeholder="Search memories (words, or meaning with fastembed)…   /">
@@ -117,6 +145,7 @@
   </form>
 </dialog>
 
+<dialog id="pickdlg" aria-labelledby="picktitle"></dialog>
 <script>
 "use strict";
 // The token comes in the #fragment (never sent to a server); drop it from the address bar.
@@ -322,6 +351,163 @@ async function renderTasks() {
   $("main").replaceChildren(el("p", { className: "help", textContent: "The project's task board, shared by every Claude model and session." }), add, list);
   if (S.taskProj) call("list"); else draw([]);
 }
+// ---------- settings ----------
+async function renderSettings() {
+  const d = await api("/api/settings");
+  const cats = [...new Set(d.settings.map(x => x.category))];
+  S.cat = cats.includes(S.cat) ? S.cat : cats[0];
+  const edits = new Map();  // "section.key" -> new value
+  const fmt = v => Array.isArray(v) ? (v.join(", ") || "none") : v === "" ? "empty" : String(v);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const bar = el("div", { className: "savebar", hidden: true });
+  const updateBar = () => {
+    bar.hidden = !edits.size;
+    bar.replaceChildren(el("span", { className: "grow", textContent: edits.size + " unsaved change(s)" }),
+      el("button", { className: "ghost", textContent: "Discard", onclick: renderSettings }),
+      el("button", { className: "primary", textContent: "Save", onclick: save }));
+  };
+  async function save() {
+    const changes = [...edits].map(([sk, value]) => { const [section, key] = sk.split("."); return { section, key, value }; });
+    try { await api("/api/settings", { changes }); toast("Saved to config.toml; in effect now"); renderSettings(); }
+    catch (e) { toast(e.message, true); }
+  }
+  function field(x) {
+    const id = "set-" + x.section + "-" + x.key, sk = x.section + "." + x.key;
+    let input;
+    const read = () => x.kind === "bool" ? input.checked : x.kind === "list" ? input.value.split("\n").map(t => t.trim()).filter(Boolean)
+      : (x.kind === "int" || x.kind === "float") ? (input.value === "" ? NaN : +input.value) : input.value.trim();
+    if (x.kind === "bool") input = el("input", { type: "checkbox", id, className: "switch", checked: x.value });
+    else if (x.kind === "list") input = el("textarea", { id, value: x.value.join("\n"), rows: 3, style: "min-height:60px" });
+    else if (x.kind === "int" || x.kind === "float")
+      input = el("input", { id, type: "number", value: x.value, step: x.kind === "int" ? 1 : 0.01,
+                            min: x.limits ? x.limits[0] : "", max: x.limits ? x.limits[1] : "" });
+    else input = el("input", { id, value: x.value, placeholder: fmt(x.default) });
+    const row = el("div", { className: "field" });
+    const reset = el("button", { className: "ghost", textContent: "Reset to default", hidden: same(x.value, x.default),
+      onclick: () => { if (x.kind === "bool") input.checked = x.default; else input.value = x.kind === "list" ? x.default.join("\n") : x.default; onchange(); } });
+    const onchange = () => {
+      const v = read();
+      const bad = (x.kind === "int" || x.kind === "float") && (isNaN(v) || (x.limits && (v < x.limits[0] || v > x.limits[1])) || (x.kind === "int" && !Number.isInteger(v)));
+      row.classList.toggle("bad", !!bad);
+      if (bad || same(v, x.value)) edits.delete(sk); else edits.set(sk, v);
+      row.classList.toggle("dirty", edits.has(sk));
+      reset.hidden = same(v, x.default);
+      updateBar();
+    };
+    input.oninput = input.onchange = onchange;
+    row.append(el("label", { htmlFor: id, textContent: x.label }),
+      el("div", { className: "ctl" }, input,
+        el("small", { textContent: "default: " + fmt(x.default) + (x.limits ? ` · ${x.limits[0]}–${x.limits[1]}` : "") }), reset),
+      el("div", { className: "hint", textContent: x.help }));
+    return row;
+  }
+  const panel = el("div", {});
+  const nav = el("div", { className: "cats", role: "tablist", ariaLabel: "Settings categories" });
+  const draw = () => {
+    nav.replaceChildren(...cats.map(c => el("button", { textContent: c, ariaCurrent: String(c === S.cat), onclick: () => {
+      if (edits.size && !confirm("Discard " + edits.size + " unsaved change(s)?")) return;
+      S.cat = c; edits.clear(); updateBar(); draw(); } })));
+    panel.replaceChildren(...[el("h2", { textContent: S.cat, style: "font-size:16px;margin:0 0 4px" }),
+      S.cat === "Sync & backup" ? storagePanel() : null,
+      S.cat === "Advanced" ? el("div", { className: "warnbox", textContent: "Fine-tuning. The defaults work for most people; change these only if you know why." }) : null,
+      ...d.settings.filter(x => x.category === S.cat).map(field),
+      S.cat === "Advanced" ? el("p", { className: "help", style: "margin-top:12px",
+        textContent: `Daemon port: ${d.port}. To change it, edit [daemon] port in config.toml and run the installer again (Claude's MCP setting must match). Agent profiles ([profiles.NAME]) and recall shares are config.toml only.` }) : null].filter(Boolean));
+  };
+  draw(); updateBar();
+  $("main").replaceChildren(el("p", { className: "help" }, "Saved to ", el("code", { textContent: d.file }),
+      " and applied at once; your comments in the file are kept. A dot (•) marks unsaved changes."),
+    el("div", { className: "settings" }, nav, el("div", {}, panel, bar)));
+}
+
+// ---------- storage: sync folder + backup folder ----------
+const GB = n => n == null ? "?" : (n / 2 ** 30).toFixed(n < 10 * 2 ** 30 ? 1 : 0) + " GB";
+function storagePanel() {
+  const box = el("div", {}, el("p", { className: "help", textContent: "Loading storage…" }));
+  api("/api/storage").then(st => {
+    const syncLine = st.problem ? el("div", { className: "probs" }, el("span", { className: "p", textContent: "⚠ " + st.problem }))
+      : el("div", { textContent: st.found.length ? "Syncing with: " + st.found.join(", ") : "No sync folder yet. Memory stays on this machine (backups still run)." });
+    box.replaceChildren(
+      el("div", { className: "store" }, el("h3", { textContent: "Sync folder" }),
+        el("p", { className: "help", textContent: st.mode === "folder"
+          ? "Chosen folder. Moved drives (new letter or mount name) are found again by their marker."
+          : "Auto: every drive with a ClaudeBrain marker at its top is synced. Choose a folder to use any drive, partition or folder instead." }),
+        syncLine,
+        el("div", { className: "acts" },
+          el("button", { className: "primary", textContent: st.mode === "folder" ? "Change folder…" : "Choose folder…", onclick: () => picker("sync") }),
+          st.mode === "folder" ? el("button", { textContent: "Back to auto-detect", onclick: async () => {
+            try { await api("/api/storage", { action: "auto" }); toast("Auto-detect on"); renderSettings(); } catch (e) { toast(e.message, true); } } }) : null)),
+      el("div", { className: "store" }, el("h3", { textContent: "Backup folder" }),
+        el("div", { textContent: st.backup_dir + (st.backup_custom ? "" : " (default)") }),
+        el("div", { className: "acts" },
+          el("button", { textContent: "Choose folder…", onclick: () => picker("backup") }),
+          st.backup_custom ? el("button", { textContent: "Use default", onclick: async () => {
+            try { await api("/api/storage", { action: "backup_dir", path: "" }); toast("Backups go to the default folder"); renderSettings(); } catch (e) { toast(e.message, true); } } }) : null)));
+  }).catch(e => box.replaceChildren(el("p", { className: "probs" }, el("span", { className: "p", textContent: e.message }))));
+  return box;
+}
+async function picker(kind) {
+  const dlg = $("pickdlg");
+  const drv = el("div", { className: "drv" }), dirs = el("div", { className: "dirs" });
+  const pathIn = el("input", { ariaLabel: "Folder path", style: "flex:1" });
+  const newName = el("input", { placeholder: "new subfolder, e.g. ClaudeBrain", ariaLabel: "New subfolder name" });
+  const result = el("div", { className: "probs" });
+  const useBtn = el("button", { className: "primary", textContent: kind === "sync" ? "Use this folder" : "Use for backups" });
+  let timer;
+  async function check() {
+    result.replaceChildren(); useBtn.disabled = true;
+    if (!pathIn.value.trim()) return;
+    try {
+      const c = await api("/api/storage", { action: "check", path: pathIn.value, backup: kind === "backup" || !!newName.value.trim() });
+      const free = c.free != null ? `${GB(c.free)} free of ${GB(c.total)}` : "";
+      result.replaceChildren(...c.problems.map(p => el("div", { className: "p", textContent: "✗ " + p })),
+        ...c.warnings.map(w => el("div", { className: "w", textContent: "! " + w })),
+        ...(c.ok ? [el("div", { textContent: "✓ usable" + (free ? " · " + free : "") })] : []));
+      useBtn.disabled = !c.ok && !newName.value.trim();
+    } catch (e) { result.replaceChildren(el("div", { className: "p", textContent: e.message })); }
+  }
+  async function open(path) {
+    try {
+      const b = await api("/api/storage", { action: "browse", path });
+      pathIn.value = b.path;
+      dirs.replaceChildren(...(b.parent ? [el("button", { textContent: "⬆ ..", onclick: () => open(b.parent) })] : []),
+        ...b.folders.map(f => el("button", { textContent: "📁 " + f, onclick: () => open(b.path.replace(/[\\/]$/, "") + (b.path.includes("\\") ? "\\" : "/") + f) })),
+        b.folders.length ? "" : el("p", { className: "help", style: "padding:6px 8px", textContent: "No subfolders." }));
+      check();
+    } catch (e) { toast(e.message, true); }
+  }
+  pathIn.oninput = newName.oninput = () => { clearTimeout(timer); timer = setTimeout(check, 400); };
+  pathIn.onkeydown = e => { if (e.key === "Enter") open(pathIn.value); };
+  useBtn.onclick = async () => {
+    try {
+      if (kind === "sync") await api("/api/storage", { action: "use", path: pathIn.value, create: newName.value.trim() });
+      else {
+        const sep = pathIn.value.includes("\\") ? "\\" : "/";
+        await api("/api/storage", { action: "backup_dir", path: newName.value.trim() ? pathIn.value.replace(/[\\/]$/, "") + sep + newName.value.trim() : pathIn.value });
+      }
+      dlg.close(); toast(kind === "sync" ? "Sync folder set; first sync started" : "Backup folder set"); renderSettings();
+    } catch (e) { toast(e.message, true); }
+  };
+  dlg.replaceChildren(
+    el("h2", { id: "picktitle", textContent: kind === "sync" ? "Choose a sync folder" : "Choose a backup folder", style: "margin:0 0 4px;font-size:16px" }),
+    el("p", { className: "help", textContent: kind === "sync"
+      ? "Any folder works: a pendrive, a folder on an external disk, or a partition your other OSes can see. ClaudeBrain adds two hidden items there and nothing else. On your other machine or OS, choose the same folder."
+      : "Weekly backup zips go here. A different disk protects against disk failure." }),
+    el("div", { className: "pick" }, drv, el("div", {},
+      el("div", { className: "filters" }, pathIn, el("button", { textContent: "Open", onclick: () => open(pathIn.value) })),
+      dirs, el("div", { className: "filters", style: "margin-top:8px" }, newName), result)),
+    el("div", { className: "acts", style: "justify-content:flex-end" },
+      el("button", { className: "ghost", textContent: "Cancel", onclick: () => dlg.close() }), useBtn));
+  dlg.showModal();
+  try {
+    const { drives } = await api("/api/storage", { action: "drives" });
+    drv.replaceChildren(el("div", { className: "help", textContent: "Drives" }), ...drives.map(d =>
+      el("button", { title: d.path, onclick: () => open(d.path) }, el("div", { textContent: d.label }),
+        el("small", { style: "color:var(--mute)", textContent: `${GB(d.free)} free / ${GB(d.total)}` }))));
+    open(drives.length ? drives[0].path : "/");
+  } catch (e) { toast(e.message, true); }
+}
+
 async function renderHealth() {
   const d = await api("/api/doctor");
   const icon = { ok: "✓", warn: "!", fail: "✗", info: "–" };
@@ -364,6 +550,7 @@ async function show(tab) {
     if (tab === "projects") { refreshBadge(); await renderProjects(); }
     else if (tab === "tasks") { refreshBadge(); await renderTasks(); }
     else if (tab === "health") { refreshBadge(); await renderHealth(); }
+    else if (tab === "settings") { refreshBadge(); await renderSettings(); }
     else await load();
   } catch (e) { $("main").replaceChildren(el("p", { className: "empty", textContent: "Cannot load: " + e.message })); }
 }

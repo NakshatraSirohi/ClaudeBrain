@@ -5,7 +5,7 @@ Claude Desktop Chat tab. Claude remembers your projects, preferences and past mi
 lessons you approve, and can undo its own file changes without git.
 
 Claude only: no other agent or model, and no API key (your Claude login is used). For a visual tour with a
-step-by-step simulated session, open [overview.html](overview.html) in a browser.
+step-by-step simulated session, open [OVERVIEW.html](OVERVIEW.html) in a browser.
 
 **Contents:** [Features](#features) · [Install](#install) · [What happens on its own](#what-happens-on-its-own) ·
 [Memory](#how-memory-is-organised) · [Commands](#commands) · [MCP tools](#tools-claude-can-call) ·
@@ -23,7 +23,8 @@ step-by-step simulated session, open [overview.html](overview.html) in a browser
   the reason; similar memories are shown side by side so contradictions get caught. Nothing is deleted without you.
 - **Easy to manage:** a memory manager page, `claudebrain doctor` to check the setup, weekly backups, and approved
   lessons can go straight into `CLAUDE.md`.
-- **Private:** memory stays on your machine; an optional pendrive carries it between computers.
+- **Private:** memory stays on your machine; optional sync through any folder (a pendrive, an external disk, or a
+  partition shared by dual-boot systems) carries it between computers.
 
 Memory is only as good as the summaries: the fact check and your review reduce mistakes but don't remove them.
 
@@ -98,7 +99,7 @@ The daemon is started by the hooks and stops itself after 30 idle minutes.
 | `/compact` or the session ends | Writes a handoff note and archives the session |
 | You are idle for 2 minutes | Background `claude -p` job: better handoff, updated brief, up to 3 lessons (pending) |
 | Once a day, when idle | Proposes merges of near-duplicate memories (pending) |
-| Every 5 minutes | Syncs with a pendrive, if one is set up |
+| Every 5 minutes | Syncs with your sync folder, if one is set up |
 | Every hour | Sends approved memories back to review if they expired, were marked wrong 3 times, or were shown often but never used |
 | Every week | Writes a backup zip to `~/.claudebrain/backups` (keeps the newest 8) |
 | ClaudeBrain's code changes | The daemon restarts itself when idle; open sessions stay open |
@@ -151,7 +152,7 @@ and `--edit`, need a terminal). `--profile NAME` before the command acts for ano
 | Background jobs | `process [--wait]` (run now) · `flush [--wait]` (close sessions, run jobs, sync) · `end` |
 | Agents | `agents` · `agents family` · `agents version` (takes effect at once) |
 | Copied or moved folders | `same` (share memory with the original) · `fork` (own memory) · `relink` · `relink KEY` |
-| Other machines | `init-drive PATH` · `sync [--status]` · `export [DIR]` · `import ZIP [--dry-run]` |
+| Other machines | `sync --use FOLDER [--new NAME]` · `sync --auto` · `init-drive PATH` · `sync [--status]` · `export [DIR]` · `import ZIP [--dry-run]` |
 | Maintenance | `serve` (daemon in the foreground) · `token` · `rebuild` · `backup [--list]` |
 
 IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (default `nano`, Notepad on Windows).
@@ -163,15 +164,32 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
 - **Memories:** filter by status, type, project and scope; sort by date, use or importance; search by words or meaning;
   usage stats; change type, scope, importance or expiry.
 - **Projects**, **Tasks** and **Health** (the `doctor` checks, back up now, check memories now).
+- **Settings:** every setting by category (Memory & recall, Review & cleanup, Background jobs, Search, Sync & backup,
+  Notifications & daemon, Advanced), with its default, range and "Reset to default". Saving checks the values,
+  keeps your comments in `config.toml` and takes effect at once.
 
 **Undo** covers Edit, Write, MultiEdit, NotebookEdit and shell commands that change files (`rm`, `mv`, `cp`, `sed -i`,
 `>`, …). A file changed after Claude's step is skipped unless `--force`. Scripts, `git`, `find -delete`, `xargs` and
 variables can't be followed and are listed as warnings; so are files over 20 MB and folders over 50 MB / 2000 files.
 Copies stay on this machine for 14 days.
 
-**Pendrive sync:** mark a FAT32/exFAT drive once with `claudebrain init-drive <drive>` (e.g. `/run/media/you/STICK`,
-`/Volumes/STICK`, `E:\`). Sync then runs every 5 minutes and carries memory, briefs, handoffs and history (never undo
-copies). If both sides changed a file, the other copy is kept as `.conflict-*` and listed in `review`.
+**Sync between machines or OSes.** Choose a folder in `claudebrain ui` > Settings > Sync & backup > **Choose folder…**
+(it lists drives and partitions, shows free space and checks the folder), or run `claudebrain sync --use FOLDER
+[--new ClaudeBrain]`. Do the same on each machine or OS. A whole pendrive also works: mark it once with
+`claudebrain init-drive <drive>` (e.g. `/run/media/you/STICK`, `/Volumes/STICK`, `E:\`) and it is found on its own.
+FAT32/exFAT works across Linux, macOS and Windows.
+
+| You have | Choose |
+|---|---|
+| One or more pendrives | nothing: every marked drive is found (or choose one folder to use only that) |
+| An external disk | a folder on it, e.g. `E:\ClaudeBrain` |
+| Dual boot on one machine | a folder on a partition every OS can write (exFAT or NTFS), chosen in each OS |
+| One OS, a second copy | a folder on another disk; or only set the backup folder |
+
+Sync runs every 5 minutes and carries memory, briefs, handoffs and history (never undo copies). If both sides changed
+a file, the other copy is kept as `.conflict-*` and listed in `review`. An unplugged drive is waited for, never
+written into; a changed drive letter or mount name is found again; a different drive at the same path is refused.
+A Windows partition is read-only on Linux after Fast Startup or hibernate: shut Windows down fully.
 
 ## Tools Claude can call
 
@@ -191,7 +209,7 @@ are not recorded, so they give no lessons or handoffs.
 ## Settings
 
 `~/.claudebrain/config.toml` (Windows: `%USERPROFILE%\.claudebrain\config.toml`). All keys with defaults are in
-[config.example.toml](config.example.toml). The most useful:
+[config.example.toml](config.example.toml). Easiest: the Settings tab of `claudebrain ui`. The most useful:
 
 | Setting | Default | Change it when |
 |---|---|---|
@@ -202,7 +220,7 @@ are not recorded, so they give no lessons or handoffs.
 | `[recall] budget_tokens` | `12000` | Make the memory block smaller or larger |
 | `[profiles.NAME] match` | — | Let several models share one agent |
 | `[daemon] notify` | `true` | `false` turns off desktop popups |
-| `[sync] drive_dirs` | `[]` | Your pendrive mounts somewhere unusual |
+| `[sync] folder` | `""` (auto-detect marked drives) | Sync with a folder on any drive or partition |
 | `[consolidate] enabled` | `true` | Stop the daily merge proposals |
 | `[review] wrong_limit` | `3` | How many "wrong" marks send a memory back to review |
 | `[recall] fade_after_days` | `30` | How long an unused memory waits before going back to review |
@@ -233,6 +251,7 @@ are not recorded, so they give no lessons or handoffs.
 | Two folders share memory by mistake | `claudebrain fork` in the copy |
 | Undo skipped a file | It changed after that step: `undo --force`, or restore it by hand |
 | Search seems stale | `claudebrain rebuild` |
+| Sync says the folder is not found | Plug in and mount the drive, or choose a folder again |
 | Anything else seems off | `claudebrain doctor` lists what's wrong and how to fix it |
 | Memory page says "unauthorized" | Open it with `claudebrain ui`, not a bookmark: the token is part of the address |
 | A memory disappeared from recall | It went back to review (expired, unused or marked wrong): `claudebrain review` shows why |
@@ -301,11 +320,12 @@ keeps the job queued. Duplicate merging works the same way and its results are a
 **Undo.** Before a tool runs, every path it may change is copied to `checkpoints/<session>/` (deduplicated by hash);
 after it runs, the new state is recorded. Undo restores a path only if it still matches that state, unless `--force`.
 
-**Pendrive sync.** Each machine keeps a full copy; the drive (`<drive>/.claudebrain-sync/`) is a bridge. Decisions
+**Sync.** Each machine keeps a full copy; the sync folder is a bridge, recognised by a marker id. Decisions
 use content hashes against the last synced state, never clocks (dual-boot clocks disagree). Changed on both sides →
 both kept. A drive file that doesn't match the manifest is quarantined; a half-written manifest stops the sync with
 `drive-corrupt`. Copies are hash-checked, written to a temp file, fsynced and renamed. `export` / `import` use a zip
-with per-file checksums; import rejects unsafe paths and never overwrites.
+with per-file checksums; import rejects unsafe paths and never overwrites. Each sync leaves a token on the drive, so
+a drive copied to another drive is recognised as a branch: nothing is rolled back and differing files keep both versions.
 
 ## Development
 
@@ -323,7 +343,7 @@ claudebrain/          Python package, standard library only (fastembed optional)
   history.py          session archive and search
   checkpoints.py      undo
   project.py          project identity, relink / fork
-  sync.py, archive.py pendrive sync, export / import
+  sync.py, archive.py folder sync, export / import
   setup_claude.py     shared installer step: hooks, commands, Claude Desktop
   cli.py              `claudebrain` commands
   care.py             review sweep, similar memories, doctor, CLAUDE.md export, backups, self-restart
@@ -333,7 +353,7 @@ tests/                offline tests
 install-claude.sh     installer for Linux and macOS
 install-claude.ps1    installer for Windows
 config.example.toml   every setting with its default
-overview.html         visual overview and interactive walkthrough
+OVERVIEW.html         visual overview and interactive walkthrough
 ```
 
 Run the tests with `python3 -m unittest discover -s tests`. They never call Claude and never touch a real

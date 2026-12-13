@@ -1,4 +1,5 @@
 """Offline tests for claudebrain logic (no model calls). Run: python -m unittest discover tests"""
+import shutil
 import json
 import os
 import sys
@@ -275,6 +276,28 @@ class TestSync(Base):
         res = sync.sync(cfg)
         self.assertEqual(res["quarantined"], [rel])
         self.assertEqual((drive / sync.SYNC_DIR / rel).read_text(), m["path"].read_text())
+
+    def test_copied_drive_never_rolls_back(self):
+        """PD-1 copied to PD-2 by another device; Linux uses PD-1, Windows PD-2, then they swap."""
+        cfg, pd1 = self._drive()
+        m = store.write("plan v1", "fact", "shared/global", "m", "")
+        rel = m["path"].relative_to(self.home)
+        sync.sync(cfg)
+        pd2 = self.root / "pd2"
+        shutil.copytree(pd1, pd2)                              # the copy made elsewhere
+        m["path"].write_text(m["path"].read_text() + "\nlinux v2\n")
+        sync.sync(cfg)                                          # linux: PD-1 gets v2
+        self._as(self.root / "win")
+        cfg["sync"]["drive_dirs"] = [str(pd2)]
+        self.assertEqual(sync.sync(cfg)["pulled"], 1)           # windows starts from PD-2 (v1)
+        store.write("from windows", "fact", "shared/global", "m", "")
+        sync.sync(cfg)
+        self._as(self.home)                                     # linux now uses PD-2: older v1 + windows' memory
+        r = sync.sync(cfg)
+        self.assertTrue(r["diverged"])
+        self.assertIn("linux v2", m["path"].read_text())        # never rolled back to v1
+        self.assertEqual(len([f for f in store.iter_files() if "from windows" in f.read_text()]), 1)
+        self.assertFalse(sync.sync(cfg)["diverged"])            # back to normal after one sync
 
     def test_no_drive(self):
         self.assertEqual(sync.sync(config.load())["status"], "no-drive")

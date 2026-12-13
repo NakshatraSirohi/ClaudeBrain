@@ -712,6 +712,48 @@ class Brain:
         return {"checks": [{"level": lv, "name": n, "detail": x} for lv, n, x in checks],
                 "backups": [b.name for b in care.backups(self.cfg)]}
 
+    def settings(self, d: dict) -> dict:
+        """Read the page's settings; with `changes`, save them to config.toml and apply them now (in place, so
+        loops holding a section, like background(), see the new values)."""
+        if d.get("changes"):
+            if not isinstance(d["changes"], list):
+                raise ValueError("changes must be a list")
+            for sec, vals in config.save_settings(d["changes"]).items():
+                self.cfg[sec].update(vals)
+        return config.settings_view()
+
+    def storage(self, d: dict) -> dict:
+        """Where memory syncs and backs up. actions: status, drives, browse, check, use (path, create?), auto,
+        backup_dir (path; "" = default)."""
+        from . import sync
+        a, path = d.get("action") or "status", d.get("path")
+        if a == "drives":
+            return {"drives": sync.drives()}
+        if a == "browse":
+            return sync.browse(path)
+        if a == "check":
+            return sync.check_folder(path, self.cfg, for_backup=bool(d.get("backup")))
+        if a == "use":
+            sync.use_folder(self.cfg, path, str(d.get("create") or ""))
+            threading.Thread(target=self.sync_now, daemon=True).start()
+        elif a == "auto":
+            sync.use_auto(self.cfg)
+        elif a == "backup_dir":
+            target = str(path or "").strip()
+            if target:
+                chk = sync.check_folder(target, self.cfg, for_backup=True)
+                if not chk["ok"]:
+                    raise ValueError("; ".join(chk["problems"]))
+                target = chk["path"]
+            config.set_value("backup", "dir", target)
+            self.cfg["backup"]["dir"] = target
+        elif a != "status":
+            raise ValueError("unknown action")
+        found, problem = sync.targets(self.cfg)
+        return {"mode": "folder" if self.cfg["sync"].get("folder") else "auto", "folder": self.cfg["sync"].get("folder"),
+                "found": [str(x) for x in found], "problem": problem, "last_sync": self.last_sync,
+                "backup_dir": str(care.backup_dir(self.cfg)), "backup_custom": bool(self.cfg["backup"].get("dir"))}
+
     def backup_now(self, d: dict) -> dict:
         return {"path": str(care.backup(self.cfg, force=True))}
 
@@ -768,6 +810,7 @@ def _handler(brain: Brain, tok: str):
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'")
                 self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cache-Control", "no-store")  # an update must show the new page at once
                 self.end_headers()
                 return self.wfile.write(body)
             if not self._authorized():
@@ -811,7 +854,7 @@ def _handler(brain: Brain, tok: str):
                       "/api/consolidate": brain.consolidate_now,
                       "/api/memories": brain.memories, "/api/review": brain.review, "/api/bulk": brain.bulk,
                       "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/overview": brain.overview,
-                      "/api/doctor": brain.doctor, "/api/backup": brain.backup_now,
+                      "/api/doctor": brain.doctor, "/api/settings": brain.settings, "/api/storage": brain.storage, "/api/backup": brain.backup_now,
                       "/api/sweep": brain.sweep_now}.get(self.path)
                 if not fn:
                     return self._send(404, {"error": "not found"})
