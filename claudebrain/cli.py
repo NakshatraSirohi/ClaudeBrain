@@ -1,12 +1,14 @@
 """Command line: `claudebrain <command>` (also used by the /brain, /review, /remember commands)."""
 import argparse
 import json
+import re
 import urllib.error
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import webbrowser
 from pathlib import Path
 
@@ -322,6 +324,48 @@ def cmd_tasks(args):
     print("\n".join(f"[{t['id'][-6:]}] {t['body']}" for t in tasks) or "No open tasks.")
 
 
+def _minutes(text: str) -> float:
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(m|min|h|d)?", text.strip().lower())
+    if not m:
+        raise SystemExit(f"can't read {text!r}: use e.g. 30m, 2h or 1d")
+    return float(m.group(1)) * {"h": 60, "d": 1440}.get(m.group(2) or "m", 1)
+
+
+def _switch(body: dict) -> dict:
+    try:  # through the daemon, so it picks the change up at once
+        return server.client("/api/switch", body, timeout=10)
+    except (OSError, KeyError, ValueError):
+        if body.get("project"):
+            config.set_project(body["project"], body["on"])
+        if "off" in body:
+            config.set_switch(body["off"], body.get("minutes", 0))
+        cfg = config.load()
+        return config.switch_state(cfg) | {"mode": cfg["switch"]["mode"]}
+
+
+def cmd_off(args):
+    st = _switch({"off": True, "minutes": _minutes(args.duration) if args.duration else 0})
+    print("ClaudeBrain is off" + (f" until {time.strftime('%H:%M %d %b', time.localtime(st['until']))}"
+                                  if st["until"] else " until you run `claudebrain on`")
+          + ". What keeps running is set in Settings > On/Off (undo copies stay on by default).")
+
+
+def cmd_on(args):
+    _switch({"off": False})
+    print("ClaudeBrain is on.")
+
+
+def cmd_project(args):
+    key = project.resolve(os.getcwd())["key"]
+    st = _switch({"project": key, "on": args.state == "on"})
+    print(f"ClaudeBrain is {args.state} for this project ({key}). Projects mode: {st['mode']}.")
+
+
+def cmd_tray(args):
+    from . import tray
+    tray.install() if args.install else tray.run()
+
+
 def cmd_prompt(args):
     """Saved prompts: --list, or --use WORDS [-- extra]. Its output is read by the /brain command (commands/brain.md)."""
     if not args.use:
@@ -503,6 +547,16 @@ def main(argv=None):
     t.add_argument("action", nargs="?", choices=["list", "add", "done"], default="list")
     t.add_argument("text", nargs="*")
     t.set_defaults(fn=cmd_tasks)
+    of = sub.add_parser("off", help="pause ClaudeBrain: off [30m | 2h | 1d]; no duration = until `on`")
+    of.add_argument("duration", nargs="?")
+    of.set_defaults(fn=cmd_off)
+    sub.add_parser("on", help="turn ClaudeBrain back on").set_defaults(fn=cmd_on)
+    pj = sub.add_parser("project", help="project on | off: use ClaudeBrain in this project or not")
+    pj.add_argument("state", choices=("on", "off"))
+    pj.set_defaults(fn=cmd_project)
+    tr = sub.add_parser("tray", help="tray icon (optional extra); --install: start it at login")
+    tr.add_argument("--install", action="store_true")
+    tr.set_defaults(fn=cmd_tray)
     pr = sub.add_parser("prompt", help="saved prompts: prompt --list | prompt --use TITLE-OR-WORDS [-- extra text]")
     g = pr.add_mutually_exclusive_group()
     g.add_argument("--list", action="store_true")

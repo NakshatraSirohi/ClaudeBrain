@@ -204,12 +204,42 @@ def left_out(db, cfg) -> set:
     return out
 
 
+def hidden(db, cfg) -> set:
+    """Global memories made in a project that is switched off (Projects mode): never recalled.
+    Older globals with no from: tag stay visible."""
+    if cfg.get("switch", {}).get("mode", "all") == "all":
+        return set()
+    rows = db.execute("""SELECT m.id, fts.tags FROM mem m JOIN fts ON fts.path = m.path
+                         WHERE m.dead = 0 AND m.scope LIKE '%global' AND fts.tags LIKE '%from:%'""")
+    return {mid for mid, tags in rows
+            if any(t.startswith("from:") and not config.project_on(cfg, t[5:]) for t in tags.split())}
+
+
+def desktop_recall(db, cfg, query: str, limit: int = 20) -> str:
+    """Desktop chat recall: its own memories; with desktop.reads_code also Claude Code's (read-only)."""
+    q = fts_query(query)
+    if not q:
+        return ""
+    code = cfg.get("desktop", {}).get("reads_code")
+    rows = db.execute(
+        f"""SELECT m.id, m.type, m.scope, m.project, fts.body FROM fts JOIN mem m ON m.path = fts.path
+            WHERE fts MATCH ? AND m.dead = 0 AND m.status = 'approved' AND m.type IN ({",".join("?" * len(RECALL_TYPES))})
+              AND (m.scope = 'desktop' {"OR 1" if code else ""}) ORDER BY bm25(fts) LIMIT 100""",
+        (q, *RECALL_TYPES)).fetchall()
+    skip = hidden(db, cfg)
+    out = [line(i, t, sc, b) for i, t, sc, p, b in rows
+           if i not in skip and (not p or config.project_on(cfg, p))][:limit]
+    return "\n".join(out)
+
+
 def memories(db, cfg, profile, project, query, budget, scopes=SCOPES, skip=(), auto=True):
     """[(id, line)] ranked by relevance x importance x recency x usage, within budget tokens."""
     rc, st, now, q = cfg["recall"], load_stats(), time.time() * 1000, fts_query(query)
     ad = cfg.get("adapt", {})
     cut = rc.get("compact_chars", 160) if rc.get("compact") and auto else 0
-    skip = set(skip) | (left_out(db, cfg) if auto else set())
+    skip = set(skip) | (left_out(db, cfg) if auto else set()) | hidden(db, cfg)
+    if cfg.get("desktop", {}).get("code_reads") and scopes == SCOPES:
+        scopes = (*SCOPES, "desktop")  # read-only; gets the budget the other scopes left
     model = embed.get(cfg)
     qv = embed.vector(model, query) if model is not None and query.strip() else None
     out, carry = [], 0.0

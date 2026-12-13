@@ -88,3 +88,22 @@ every_days = 7
 every_days = 7         # 0 = no automatic backups
 keep = 8               # newest zips kept; 0 = keep all
 dir = ""               # default ~/.claudebrain/backups
+
+[switch]               # On/Off; the page header, the tray and /brain off|on set off and until
+off = false
+until = 0              # epoch seconds when a timed pause ends; 0 = until turned on
+undo = true            # false: no undo copies at all, even while on
+mode = "all"           # all | only (projects listed are on) | except (projects listed are off)
+projects = []          # project keys; easier: Projects tab switch or /brain project on|off
+keep_start = false     # while off, keep this part running:
+keep_prompt = false
+keep_fixes = false
+keep_jit = false
+keep_record = false
+keep_tools = false
+keep_undo = true
+
+[desktop]              # Claude Desktop Chat tab memory (~/.claudebrain/desktop)
+enabled = true
+reads_code = false     # Chat recall also sees Claude Code global memories (read-only)
+code_reads = false     # Claude Code recall also sees Chat memories (read-only)

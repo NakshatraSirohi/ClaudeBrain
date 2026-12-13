@@ -12,12 +12,15 @@ TYPES = {"episode": "episodic", "fact": "semantic", "procedure": "procedural",
          "brief": "brief", "handoff": "handoff", "plan": "plan",  # per profile + project, latest one wins
          "task": "tasks", "fix": "fixes"}
 SCOPES = ("profile/local", "shared/local", "profile/global", "shared/global")
+DESKTOP = "desktop"  # Claude Desktop chat: its own memory folder, never mixed into SCOPES
 STATUSES = ("pending", "approved", "rejected")
 FIELDS = ("id", "type", "status", "scope", "profile", "project", "importance", "tags",
           "source", "supersedes", "created_by")
 
 
 def scope_dir(scope: str, profile: str, project: str) -> Path:
+    if scope == DESKTOP:
+        return config.home() / DESKTOP
     if scope not in SCOPES:
         raise ValueError(f"bad scope {scope!r}")
     if scope.endswith("/local") and not project:
@@ -28,7 +31,9 @@ def scope_dir(scope: str, profile: str, project: str) -> Path:
 
 
 def write(body: str, type: str, scope: str, profile: str, project: str, status: str = "approved",
-          importance: float = 0.5, tags=(), source=None, supersedes=None, created_by: str = "") -> dict:
+          importance: float = 0.5, tags=(), source=None, supersedes=None, created_by: str = "",
+          origin: str | None = None) -> dict:
+    """origin: the project a global memory came from (default: `project`), kept as tag from:<key>."""
     if type not in TYPES:
         raise ValueError(f"bad type {type!r}")
     if status not in STATUSES:
@@ -36,10 +41,14 @@ def write(body: str, type: str, scope: str, profile: str, project: str, status: 
     body = body.strip()
     if not body:
         raise ValueError("empty memory")
+    tags = [str(t) for t in tags]
+    origin = project if origin is None else origin
+    if scope.endswith("/global") and origin and not any(t.startswith("from:") for t in tags):
+        tags.append(f"from:{origin}")
     meta = {"id": ulid(), "type": type, "status": status, "scope": scope,
             "profile": sanitize(profile) if scope.startswith("profile") else "",
             "project": project if scope.endswith("/local") else "",
-            "importance": max(0.0, min(1.0, float(importance))), "tags": [str(t) for t in tags],
+            "importance": max(0.0, min(1.0, float(importance))), "tags": tags,
             "source": source, "supersedes": supersedes, "created_by": created_by}
     path = scope_dir(scope, profile, project) / TYPES[type] / f"{meta['id']}.md"
     head = "\n".join(f"{k}: {json.dumps(meta[k])}" for k in FIELDS)
@@ -74,7 +83,7 @@ def revise(mem: dict, profile: str, project: str, **changes) -> dict:
     fields |= changes
     body = fields.pop("body", mem["body"])
     new = write(body, profile=mem["profile"] or profile, project=mem["project"] or project,
-                supersedes=mem["id"], **fields)
+                supersedes=mem["id"], origin=mem["project"], **fields)
     tombstone(mem["path"])
     from . import recall  # late: recall imports store
     recall.carry(mem["id"], new["id"])  # usage stats follow the memory to its new version
@@ -121,6 +130,6 @@ def open_tasks(project: str) -> list[dict]:
 
 def iter_files():
     h = config.home()
-    for root in (h / "profiles", h / "shared"):
+    for root in (h / "profiles", h / "shared", h / DESKTOP):
         if root.is_dir():
             yield from root.rglob("*.md")

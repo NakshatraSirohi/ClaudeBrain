@@ -30,6 +30,20 @@ case "$EMBED" in
   *) EMBED=no ;;
 esac
 
+# optional tray icon (opens the memory page, on/off): CLAUDEBRAIN_TRAY=yes|no skips the question
+TRAY="${CLAUDEBRAIN_TRAY:-}"
+if "$PY" -c 'import pystray, PIL' 2>/dev/null; then
+  TRAY=installed
+elif [ -z "$TRAY" ] && [ -t 0 ]; then
+  printf 'Install the tray icon (pystray + pillow, ~10 MB; starts at login; GNOME needs the AppIndicator extension)? [y/N] '
+  read -r TRAY || TRAY=no
+fi
+case "$TRAY" in
+  [yY]*) "$BRAIN/venv/bin/pip" install -q pystray pillow && TRAY=yes || { echo "tray install failed: skipped"; TRAY=no; } ;;
+  installed) ;;
+  *) TRAY=no ;;
+esac
+
 # a daemon still running the old code would get requests from the new hooks: stop it, the next hook starts the new one
 OLD="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$BRAIN/run/daemon.json" 2>/dev/null || true)"
 if [ -n "$OLD" ] && ps -p "$OLD" -o command= 2>/dev/null | grep -q claudebrain; then
@@ -58,12 +72,17 @@ if [ "$EMBED" = yes ]; then
   "$BRAIN/bin/claudebrain" rebuild || echo "model download failed: run \`$BRAIN/bin/claudebrain rebuild\` later"
 fi
 
+if [ "$TRAY" = yes ] || [ "$TRAY" = installed ]; then
+  "$BRAIN/bin/claudebrain" tray --install || echo "tray setup failed: run \`$BRAIN/bin/claudebrain tray --install\` later"
+fi
+
 cat <<EOF
 Installed ClaudeBrain for Claude Code.
   memory + venv : $BRAIN   (daemon on 127.0.0.1:$PORT)
   CLI           : $BRAIN/bin/claudebrain   
   MCP server    : claudebrain (user scope)   hooks: $CC/settings.json (backup: settings.json.bak-claudebrain)
   commands      : /brain /review /remember
+  tray icon     : $TRAY   (later: $BRAIN/venv/bin/pip install pystray pillow && $BRAIN/bin/claudebrain tray --install)
   meaning search: $EMBED   (later: $BRAIN/venv/bin/pip install fastembed && $BRAIN/bin/claudebrain rebuild)
 
 Background model (lessons, consolidation, review): Claude through the \`claude\` CLI and your Claude login

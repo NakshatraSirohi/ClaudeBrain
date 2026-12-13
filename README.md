@@ -26,6 +26,12 @@ step-by-step simulated session, open [OVERVIEW.html](OVERVIEW.html) in a browser
   the reason; similar memories are shown side by side so contradictions get caught. Nothing is deleted without you.
 - **Saved prompts:** keep prompts you reuse (a code audit, release notes) on the Prompts tab and run them with
   `/brain prompt --use <title or a few words>`; if several fit, Claude asks which. Kept apart from memory, synced with it.
+- **On/Off:** the page header, the tray or `/brain off 2h` pauses ClaudeBrain for a while or until you turn it back
+  on; Settings > On/Off picks what keeps running meanwhile (undo copies by default).
+- **Pick projects:** run it everywhere, only in chosen projects, or in all but some (Projects tab, `/brain project off`).
+- **Desktop chat memory:** Claude Desktop's Chat tab has its own memory and tab, with read-only views across to
+  Claude Code and back, and "Copy to Claude Code" (lands in Review).
+- **Tray icon (optional):** open the memory page, switch on/off, pause the last project, sync; Linux, macOS, Windows.
 - **Easy to manage:** a memory manager page, `claudebrain doctor` to check the setup, weekly backups, and approved
   lessons can go straight into `CLAUDE.md`.
 - **Private:** memory stays on your machine; optional sync through any folder (a pendrive, an external disk, or a
@@ -64,6 +70,12 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1
 
 The installer asks once whether to add **meaning search** (fastembed, ~250 MB with its model; finds "connection hangs"
 for "socket timeout"). `CLAUDEBRAIN_EMBED=yes` or `no` skips the question (PowerShell: `$env:CLAUDEBRAIN_EMBED="yes"`).
+
+It also asks about the **tray icon** (pystray and pillow, about 10 MB); `CLAUDEBRAIN_TRAY=yes` or `no` skips the
+question. Later: `pip install pystray pillow` into the venv, then `claudebrain tray --install` (starts it at every
+login). On Linux the icon needs a desktop with a tray (KDE, XFCE, Cinnamon; plain GNOME needs the AppIndicator
+extension). Start-at-login file: Linux `~/.config/autostart/claudebrain-tray.desktop`, macOS
+`~/Library/LaunchAgents/com.claudebrain-tray.plist`, Windows `Startup\claudebrain-tray.cmd`; delete it to stop.
 
 Then start `claude` in any project; memory is on. Restart Claude Desktop so it sees the memory tools (open Claude
 Desktop once before installing, or its Chat tab is skipped). Run `claudebrain doctor` to check the setup.
@@ -168,6 +180,7 @@ and `--edit`, need a terminal). `--profile NAME` before the command acts for ano
 | Save memory | `remember TEXT [--type T --scope S --expires 30d]` (default scope: `shared/local` in a project, else `shared/global`) |
 | Continuity | `brief [--edit]` · `handoff [--edit]` · `plan [--edit]` · `history WORDS` · `history --session ID [--offset N]` |
 | Task board | `tasks` · `tasks add TEXT` · `tasks done ID` |
+| On/Off | `off` (until `on`) · `off 30m\|2h\|1d` · `on` · `project on\|off` (this project) · `tray [--install]` |
 | Saved prompts | `prompt --list` · `prompt --use TITLE-OR-WORDS [-- extra text]` |
 | Undo | `undo` (last step) · `--list` · `--dry-run` · `--all` (whole session) · `--force` · `--session ID` |
 | Background jobs | `process [--wait]` (run now) · `flush [--wait]` (close sessions, run jobs, sync) · `end` |
@@ -186,7 +199,8 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
   usage stats; change type, scope, importance or expiry.
 - **Prompts:** add, edit and delete saved prompts (title, when to use it, the text), and copy the
   `/brain prompt --use` command for each. Titles must differ, ignoring case.
-- **Projects**, **Tasks**, **Stats** (overview with suggestions, and every measure in detail) and **Health** (the
+- **Desktop:** Claude Desktop's chat memory: add, delete, "Copy to Claude Code", and its switches.
+- **Projects** (each with a "ClaudeBrain on here" switch), **Tasks**, **Stats** (overview with suggestions, and every measure in detail) and **Health** (the
   `doctor` checks, back up now, check memories now).
 - **Settings:** every setting by category (Memory & recall, Measure & adapt, Lesson quality, Review & cleanup, Background jobs, Search, Sync & backup,
   Notifications & daemon, Advanced), with its default, range and "Reset to default". Saving checks the values,
@@ -194,6 +208,16 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
   ClaudeBrain", each behind typing DELETE, with a backup zip first.
 
 The page works on a phone or tablet and has Auto / Light / Dark themes.
+
+**Turn it off, or use it only in some projects.** `/brain off` (until `/brain on`) or `/brain off 2h` (30m, 2h, 1d;
+back on by itself), or the **On / Off** header button or the tray. While off, Claude gets no memory block, no
+memories with messages, no known fixes and no just-in-time rules, nothing is recorded, and the memory tools say
+ClaudeBrain is paused. **Settings > On/Off** picks which parts keep running; undo copies do by default, and a separate
+switch turns undo off entirely. To keep it out of scratch folders, use the Projects tab switch or `/brain project off`,
+and set the mode in Settings > On/Off > Projects: **all** (default), **except** (all but those switched off) or
+**only** (just those switched on; new projects start off). Outside chosen projects nothing is recorded and no
+`.claudebrain-id` is created; global memories made in a switched-off project stay out of recall elsewhere (older
+globals have no project and stay visible).
 
 **Saved prompts.** Inside Claude Code:
 
@@ -229,7 +253,7 @@ FAT32/exFAT works across Linux, macOS and Windows.
 | Dual boot on one machine | a folder on a partition every OS can write (exFAT or NTFS), chosen in each OS |
 | One OS, a second copy | a folder on another disk; or only set the backup folder |
 
-Sync runs every 5 minutes and carries memory, briefs, handoffs, history and saved prompts (never undo copies). If both sides changed
+Sync runs every 5 minutes and carries memory, briefs, handoffs, history, saved prompts and Desktop chat memory (never undo copies). If both sides changed
 a file, the other copy is kept as `.conflict-*` and listed in `review`. An unplugged drive is waited for, never
 written into; a changed drive letter or mount name is found again; a different drive at the same path is refused.
 A Windows partition is read-only on Linux after Fast Startup or hibernate: shut Windows down fully.
@@ -246,8 +270,11 @@ Through the `claudebrain` MCP server; Claude uses them on its own, or ask ("sear
 | `memory_feedback` | Mark a recalled memory useful, wrong (ranked down; after 3, back to review) or outdated (back to review) |
 | `task_add` · `task_done` · `task_list` | The project task board |
 
-**Claude Desktop Chat tab:** no hooks and no project folder, so it only gets these tools, on global memory. Chats
-are not recorded, so they give no lessons or handoffs.
+**Claude Desktop Chat tab:** no hooks and no project folder, so it only gets these tools, on **its own memory** in
+`~/.claudebrain/desktop/`: `remember` saves there (approved at once; delete anything wrong on the **Desktop** tab).
+Chats are not recorded, so they give no lessons or handoffs. The Desktop tab has three switches: Desktop chat memory
+on/off, "Desktop can read Claude Code memories" and "Claude Code can read Desktop memories" (both read-only).
+"Copy to Claude Code" puts a pending global copy in Review. Desktop memory travels with sync and export/import.
 
 ## Settings
 
@@ -268,6 +295,9 @@ are not recorded, so they give no lessons or handoffs.
 | `[daemon] notify` | `true` | `false` turns off desktop popups |
 | `[sync] folder` | `""` (auto-detect marked drives) | Sync with a folder on any drive or partition |
 | `[consolidate] enabled` | `true` | Stop the daily merge proposals |
+| `[switch] undo` | `true` | `false` turns undo copies off completely |
+| `[switch] keep_start` … `keep_tools`, `keep_undo` | `false` (`keep_undo` `true`) | Parts that keep running while ClaudeBrain is off |
+| `[switch] mode` / `projects` | `"all"` / `[]` | `"only"` or `"except"` with project keys (easier: the Projects tab switch) |
 | `[review] wrong_limit` | `3` | How many "wrong" marks send a memory back to review |
 | `[recall] fade_after_days` | `30` | How long an unused memory waits before going back to review |
 | `[backup] every_days` / `keep` / `dir` | `7` / `8` / `~/.claudebrain/backups` | Back up more often, keep more, or use another disk (`0` = off) |
@@ -398,6 +428,7 @@ claudebrain/          Python package, standard library only (fastembed optional)
   sync.py, archive.py folder sync, export / import
   setup_claude.py     shared installer step: hooks, commands, Claude Desktop
   cli.py              `claudebrain` commands
+  tray.py             optional tray icon (pystray + pillow) and its start-at-login files
   prompts.py          saved prompts (~/.claudebrain/prompts/, apart from memory), title/intent matching
   care.py             review sweep, similar memories, doctor, CLAUDE.md export, backups, self-restart
   ui.html             memory manager served by the daemon

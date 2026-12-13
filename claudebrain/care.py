@@ -418,7 +418,7 @@ def backup(cfg, force: bool = False) -> Path | None:
 
 
 # ---- reset: delete all memories, or everything back to a fresh install ----
-MEMORY_PARTS = ("profiles", "shared", "cache", "sync-state.json", "run/stats.json", "run/lesson-queue.json",
+MEMORY_PARTS = ("profiles", "shared", "desktop", "cache", "sync-state.json", "run/stats.json", "run/lesson-queue.json",
                 "run/consolidate.json", "run/sessions")
 ALL_PARTS = MEMORY_PARTS + ("checkpoints", "index.json", "run/current.json")
 

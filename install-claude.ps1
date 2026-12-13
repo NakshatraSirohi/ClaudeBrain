@@ -39,6 +39,18 @@ if ($Embed -match '^[yY]') {
   if ($LASTEXITCODE -eq 0) { $Embed = "yes" } else { Write-Host "fastembed install failed: keyword search only"; $Embed = "no" }
 } elseif ($Embed -ne "installed") { $Embed = "no" }
 
+# optional tray icon: $env:CLAUDEBRAIN_TRAY = yes|no skips the question
+$Tray = "$env:CLAUDEBRAIN_TRAY"
+& $Py -c "import pystray, PIL" 2>$null
+if ($LASTEXITCODE -eq 0) { $Tray = "installed" }
+elseif (-not $Tray -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+  $Tray = Read-Host 'Install the tray icon (pystray + pillow, ~10 MB; starts at login)? [y/N]'
+}
+if ($Tray -match '^[yY]') {
+  & $Py -m pip install -q pystray pillow
+  if ($LASTEXITCODE -eq 0) { $Tray = "yes" } else { Write-Host "tray install failed: skipped"; $Tray = "no" }
+} elseif ($Tray -ne "installed") { $Tray = "no" }
+
 # a daemon still running the old code would get requests from the new hooks: stop it, the next hook starts the new one
 $DaemonFile = Join-Path $Brain "run\daemon.json"
 if (Test-Path $DaemonFile) {
@@ -83,12 +95,18 @@ if ($Embed -eq "yes") {
   if ($LASTEXITCODE -ne 0) { Write-Host "model download failed: run claudebrain rebuild later" }
 }
 
+if ($Tray -eq "yes" -or $Tray -eq "installed") {
+  & (Join-Path $Bin "claudebrain.cmd") tray --install
+  if ($LASTEXITCODE -ne 0) { Write-Host "tray setup failed: run claudebrain tray --install later" }
+}
+
 Write-Host @"
 Installed ClaudeBrain for Claude Code.
   memory + venv : $Brain   (daemon on 127.0.0.1:$Port)
   CLI           : $Bin\claudebrain.cmd
   MCP server    : claudebrain (user scope)   hooks: $CC\settings.json (backup: settings.json.bak-claudebrain)
   commands      : /brain /review /remember
+  tray icon     : $Tray   (later: $Venv\Scripts\pip.exe install pystray pillow, then claudebrain tray --install)
   meaning search: $Embed   (later: $Venv\Scripts\pip.exe install fastembed, then claudebrain rebuild)
 
 Background model (lessons, consolidation, review): Claude through the claude CLI and your Claude login

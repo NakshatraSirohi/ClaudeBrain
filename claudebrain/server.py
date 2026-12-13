@@ -184,7 +184,8 @@ class Brain:
         for s in self.eps.open_sessions():  # a new session in this project ends older idle ones
             if s["session"] != session and s["project"] == proj["key"] and time.time() - s.get("last", 0) > 300:
                 self.eps.close(s["session"])
-        self.eps.turn(session, prof, proj["key"], query, d.get("transcript_from"), d.get("transcript"))
+        if d.get("record", True):  # On/Off: recording can be paused while memory still flows
+            self.eps.turn(session, prof, proj["key"], query, d.get("transcript_from"), d.get("transcript"))
         res = {"text": "", "profile": prof, "project": proj["key"], "copy_of": proj["copy_of"]}
         mode = d.get("recall")
         if session in self.frozen and self.agent.get(session) != prof:
@@ -267,7 +268,7 @@ class Brain:
         a = d.get("args") if isinstance(d.get("args"), dict) else {}
         target = " ".join(str(a[k]) for k in ("file_path", "path", "notebook_path", "command", "pattern", "url")
                           if isinstance(a.get(k), str))
-        if not jc.get("enabled") or not target.strip() or self.arm.get(session) == "off":
+        if not jc.get("enabled") or not d.get("jit", True) or not target.strip() or self.arm.get(session) == "off":
             return res
         s = next((x for x in self.eps.open_sessions() if x["session"] == session), {})
         seen = set(s.get("noted") or [])
@@ -292,11 +293,13 @@ class Brain:
         session, ok = str(d.get("session") or "default"), bool(d.get("ok", True))
         if d.get("call"):
             checkpoints.after(session, str(d["call"]))
-        s = self.eps.event(session, d.get("tool", "?"), d.get("args", ""), ok, d.get("error", ""))
-        if not ok:
+        rec, fixes = d.get("record", True), d.get("fixes", True)
+        s = self.eps.event(session, d.get("tool", "?"), d.get("args", ""), ok, d.get("error", "")) if rec else None
+        if not ok and rec:
             recall.log_session(session, add={"errors": 1})
-        if not s:
+        if (rec and not s) or not (fixes or rec):
             return {"ok": True, "hint": ""}
+        s = s or {"project": self.current.get("project", ""), "profile": self.current.get("profile", "default")}
         try:
             a = json.loads(d.get("args") or "{}")
         except ValueError:
@@ -306,10 +309,11 @@ class Brain:
         with self.dblock:
             cache.refresh(self.db)
             if cmd and not ok:
-                rows = recall.fixes(self.db, key, cmd, str(d.get("error", "")))
+                rows = recall.fixes(self.db, key, cmd, str(d.get("error", ""))) if fixes else []
                 hint += [f"- {' '.join(b.split())[:600]}" for _, _, _, b in rows]
                 hint = ["Known fixes for a similar error (from memory):", *hint] if hint else []
-                self.eps.update(session, last_fail={"cmd": cmd[:300], "error": str(d.get("error", ""))[:300]})
+                if rec:
+                    self.eps.update(session, last_fail={"cmd": cmd[:300], "error": str(d.get("error", ""))[:300]})
             elif cmd and s.get("last_fail"):
                 f = s["last_fail"]
                 if f["cmd"].split()[:1] == cmd.split()[:1] and f["cmd"] != cmd:
@@ -319,7 +323,7 @@ class Brain:
                     self.eps.update(session, last_fail=None)
             path = next((str(a[k]) for k in ("filePath", "path", "file") if isinstance(a.get(k), str)), "")
             seen = s.get("noted") or []
-            if path and key:
+            if path and key and fixes and rec:
                 rows = recall.file_notes(self.db, key, path, skip=seen)
                 if rows:
                     hint += [f"Notes from memory about {path.rsplit('/', 1)[-1]}:",
@@ -443,8 +447,11 @@ class Brain:
     def _tool(self, name, a: dict, glob: bool = False) -> str:
         # shortcut: tools act on the profile/project of the latest plugin call; fine for one user at a time
         prof, proj = self.current["profile"], self.current["project"]
-        if glob:  # /mcp/global: a client with no project folder (Claude Desktop chat) sees global memory only
-            proj = ""
+        cfg = config.load()  # On/Off and Desktop switches take effect without a restart
+        if not config.active(cfg, "tools", None if glob else proj):
+            return "ClaudeBrain is paused (turned off, or off for this project). Nothing was read or saved."
+        if glob:  # /mcp/global: Claude Desktop chat, with its own memory (~/.claudebrain/desktop)
+            return self._desktop_tool(name, a, cfg)
         if name == "recall" and a.get("id"):
             mid = str(a["id"]).upper()
             with self.dblock:
@@ -516,6 +523,72 @@ class Brain:
         if name == "read_session":
             return history.read_session(prof, proj, str(a["session_id"]), int(a.get("offset") or 0))
         raise ValueError(f"unknown tool {name}")
+
+    def _desktop_tool(self, name, a: dict, cfg: dict) -> str:
+        if not cfg["desktop"]["enabled"]:
+            return "Desktop chat memory is turned off in ClaudeBrain. Nothing was read or saved."
+        if name == "recall":
+            with self.dblock:
+                cache.refresh(self.db)
+                if a.get("id"):
+                    mid = str(a["id"]).upper()
+                    rows = [p for i, p, sc in self.db.execute(
+                        "SELECT id, path, scope FROM mem WHERE dead=0 AND status='approved'")
+                        if i.endswith(mid) and (sc == store.DESKTOP or cfg["desktop"]["reads_code"])]
+                    if len(rows) != 1:
+                        raise ValueError(f"no single memory with id {a['id']}")
+                    m = store.read(rows[0])
+                    return f"[{m['type']} · {m['scope']} · id {m['id'][-6:]}]\n{m['body']}"
+                if not str(a.get("query") or "").strip():
+                    raise ValueError("give a query or an id")
+                return recall.desktop_recall(self.db, cfg, str(a["query"])) or "No matching memories."
+        if name == "remember":
+            text = str(a["text"])[:2000]
+            kind = a.get("type") if a.get("type") in ("fact", "procedure", "preference", "lesson") else "fact"
+            if store.norm(text) in {store.norm(m["body"]) for t in ("fact", "procedure", "preference", "lesson")
+                                    for m in store.live(t, store.DESKTOP, "", "")}:
+                return "Already in memory; nothing saved."
+            m = store.write(text, kind, store.DESKTOP, "", "", tags=care.with_expiry([], care.expiry(a.get("expires"))),
+                            created_by="desktop@model")
+            return f"Saved to Desktop memory ({m['id'][-6:]}). The user can see it in the Desktop tab."
+        if name == "memory_feedback":
+            verdict = a["verdict"] if a["verdict"] in ("useful", "outdated") else "wrong"
+            mid = str(a["id"]).upper()
+            hits = [f.stem for f in store.iter_files() if f.stem.endswith(mid) and f.parent.parent.name == store.DESKTOP]
+            recall.bump(hits[:1], verdict)
+            return f"Noted: {verdict}."
+        return "This tool needs a Claude Code project; in Desktop chat only recall, remember and memory_feedback work."
+
+    def desktop_api(self, d: dict) -> dict:
+        """Desktop tab: list, add, delete, copy (to Claude Code's Review tab, pending; the original stays)."""
+        act = d.get("action") or "list"
+        if act == "add":
+            kind = d.get("type") if d.get("type") in ("fact", "procedure", "preference", "lesson") else "fact"
+            store.write(str(d.get("text") or "")[:4000], kind, store.DESKTOP, "", "", created_by="desktop@user")
+        elif act in ("delete", "copy"):
+            m = self._get(str(d.get("id") or ""))
+            if m["scope"] != store.DESKTOP:
+                raise ValueError("not a Desktop memory")
+            if act == "delete":
+                store.tombstone(m["path"])
+            else:
+                kind = m["type"] if m["type"] in ("fact", "procedure", "preference", "lesson") else "fact"
+                store.write(m["body"], kind, "shared/global", "", "", status="pending", tags=m["tags"],
+                            source=f"desktop:{m['id']}", created_by="desktop@copy", origin="")
+        res = self.memories({"scope": store.DESKTOP, "query": d.get("query") or ""})
+        return {"memories": res["memories"], "settings": config.load()["desktop"]}
+
+    def switch_api(self, d: dict) -> dict:
+        """Main switch (header, tray, CLI) and the per-project choice."""
+        if "off" in d:
+            config.set_switch(bool(d["off"]), float(d.get("minutes") or 0))
+        if d.get("project"):
+            config.set_project(str(d["project"]), bool(d.get("on")))
+        full = config.load()
+        self.cfg["switch"].update(full["switch"])
+        cur, sw = self.current.get("project", ""), full["switch"]
+        return config.switch_state(full) | {"mode": sw["mode"], "projects": sw["projects"], "current": cur,
+                                            "current_on": config.project_on(full, cur) if cur else True}
 
     # ---- background work ----
     def background(self, server) -> None:
@@ -656,7 +729,9 @@ class Brain:
         """Filter: status, type, scope, project ('-' = global only), query (keyword + meaning), sort."""
         text = str(d.get("query") or "")
         q, where, args = recall.fts_query(text), ["m.dead = 0", "m.type NOT IN ('episode')"], []
-        for col, vals in (("status", store.STATUSES), ("type", tuple(store.TYPES)), ("scope", store.SCOPES)):
+        if d.get("scope") != store.DESKTOP:  # Desktop memories have their own tab
+            where.append("m.scope != 'desktop'")
+        for col, vals in (("status", store.STATUSES), ("type", tuple(store.TYPES)), ("scope", (*store.SCOPES, store.DESKTOP))):
             if d.get(col) in vals:
                 where.append(f"m.{col} = ?")
                 args.append(d[col])
@@ -698,7 +773,8 @@ class Brain:
                     row["contradicts"] = [{"id": i, "body": b, "why": w}
                                           for i, b, w in care.contradictions(self.db, self.cfg, mid, m["body"])]
                 out.append(row)
-            counts = dict(self.db.execute("SELECT status, COUNT(*) FROM mem WHERE dead=0 AND type!='episode' GROUP BY 1"))
+            counts = dict(self.db.execute("SELECT status, COUNT(*) FROM mem WHERE dead=0 AND type!='episode' "
+                                          "AND scope!='desktop' GROUP BY 1"))
         sort = d.get("sort")
         if sort == "used":
             out.sort(key=lambda r: -(r["used"] + 2 * r["useful"]))
@@ -991,7 +1067,7 @@ def _handler(brain: Brain, tok: str):
                       "/api/process": brain.process, "/api/checkpoint": brain.checkpoint, "/api/pretool": brain.pretool, "/api/insights": brain.insights, "/api/flush": brain.flush,
                       "/api/consolidate": brain.consolidate_now,
                       "/api/memories": brain.memories, "/api/review": brain.review, "/api/bulk": brain.bulk,
-                      "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/prompts": brain.prompts_api, "/api/overview": brain.overview,
+                      "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/prompts": brain.prompts_api, "/api/desktop": brain.desktop_api, "/api/switch": brain.switch_api, "/api/overview": brain.overview,
                       "/api/doctor": brain.doctor, "/api/settings": brain.settings, "/api/storage": brain.storage, "/api/reset": brain.reset, "/api/backup": brain.backup_now,
                       "/api/sweep": brain.sweep_now}.get(self.path)
                 if not fn:

@@ -26,7 +26,7 @@ from .util import atomic_write, sha256_bytes, sha256_file
 
 FORMAT = 1
 SYNC_DIR = ".claudebrain-sync"
-ROOTS = ("profiles", "shared", "prompts")  # prompts: saved prompt templates, not memory
+ROOTS = ("profiles", "shared", "prompts", "desktop")  # prompts: saved prompt templates; desktop: Desktop chat memory
 
 
 def _candidates(cfg):

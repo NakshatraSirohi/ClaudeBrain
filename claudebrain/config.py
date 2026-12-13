@@ -3,6 +3,7 @@ import copy
 import json
 import re
 import os
+import time
 import tomllib
 from pathlib import Path
 
@@ -50,7 +51,37 @@ DEFAULTS = {
     "digest": {"enabled": True, "every_days": 7},
     # dated export zip every N days (0 = off); keep the newest `keep` zips (0 = all); dir "" = ~/.claudebrain/backups
     "backup": {"every_days": 7, "keep": 8, "dir": ""},
+    # on/off: off (until a time, 0 = until turned on) pauses every part except the keep_* ones.
+    # projects: mode all | only | except; outside the chosen projects only undo runs (if keep_undo).
+    "switch": {"off": False, "until": 0, "undo": True, "mode": "all", "projects": [],
+               "keep_start": False, "keep_prompt": False, "keep_fixes": False, "keep_jit": False,
+               "keep_record": False, "keep_tools": False, "keep_undo": True},
+    # Claude Desktop chat: its own memory (~/.claudebrain/desktop), and two read-only views across
+    "desktop": {"enabled": True, "reads_code": False, "code_reads": False},
 }
+
+PARTS = ("start", "prompt", "fixes", "jit", "record", "tools", "undo")
+
+
+def paused(cfg: dict) -> bool:
+    sw = cfg["switch"]
+    return bool(sw["off"]) and (not sw["until"] or time.time() < float(sw["until"]))
+
+
+def project_on(cfg: dict, key: str) -> bool:
+    """Is ClaudeBrain active in this project (Projects mode)? "" = no project known yet."""
+    sw = cfg["switch"]
+    return sw["mode"] == "all" or (key in sw["projects"]) == (sw["mode"] == "only")
+
+
+def active(cfg: dict, part: str, key: str | None = None) -> bool:
+    """One part (PARTS) right now: the main switch, then the project choice (key None = not project-bound)."""
+    sw = cfg["switch"]
+    if part == "undo" and not sw["undo"]:
+        return False
+    if paused(cfg) and not sw[f"keep_{part}"]:
+        return False
+    return key is None or project_on(cfg, key) or (part == "undo" and sw["keep_undo"])
 
 
 def load() -> dict:
@@ -77,6 +108,29 @@ def profile_for(cfg: dict, model: str) -> str:
     return fam.group(1) if fam else "default"
 
 
+def set_switch(off: bool, minutes: float = 0) -> dict:
+    """The main switch (header, tray, `claudebrain off 2h`): off for `minutes`, 0 = until turned back on."""
+    set_value("switch", "off", bool(off))
+    set_value("switch", "until", round(time.time() + minutes * 60) if off and minutes > 0 else 0)
+    return switch_state()
+
+
+def set_project(key: str, on: bool) -> None:
+    """Switch ClaudeBrain on or off for one project. In mode all, switching one off moves to mode except."""
+    sw = load()["switch"]
+    mode = "except" if sw["mode"] == "all" and not on else sw["mode"]
+    chosen = set(sw["projects"])
+    # only: the list is what's on; except: the list is what's off
+    (chosen.add if on == (mode == "only") else chosen.discard)(key)
+    save_settings([{"section": "switch", "key": "mode", "value": mode},
+                   {"section": "switch", "key": "projects", "value": sorted(chosen)}])
+
+
+def switch_state(cfg: dict | None = None) -> dict:
+    cfg = cfg or load()
+    return {"off": paused(cfg), "until": cfg["switch"]["until"] if paused(cfg) else 0}
+
+
 def set_per_version(on: bool) -> None:
     set_value("agents", "per_version", on)
 
@@ -84,6 +138,28 @@ def set_per_version(on: bool) -> None:
 # What the memory page lets you change: (category, section, key, kind, label, help, limits).
 # kind: bool | int | float | str | list (of strings) | choice. Anything else stays config.toml-only.
 SETTINGS = [
+    ("On/Off", "switch", "undo", "bool", "Undo copies",
+     "Copy files before Claude edits them, so /brain undo can put them back. Off: no copies at all.", None),
+    ("On/Off", "switch", "keep_undo", "bool", "While off: keep undo copies",
+     "Also applies outside the projects you chose.", None),
+    ("On/Off", "switch", "keep_start", "bool", "While off: keep the memory block at session start", "", None),
+    ("On/Off", "switch", "keep_prompt", "bool", "While off: keep memories added to each message", "", None),
+    ("On/Off", "switch", "keep_fixes", "bool", "While off: keep known fixes after a failed command", "", None),
+    ("On/Off", "switch", "keep_jit", "bool", "While off: keep just-in-time rules", "", None),
+    ("On/Off", "switch", "keep_record", "bool", "While off: keep recording sessions (lessons, history)", "", None),
+    ("On/Off", "switch", "keep_tools", "bool", "While off: keep the memory tools",
+     "Off: recall, remember and the other tools answer that ClaudeBrain is paused.", None),
+    ("On/Off", "switch", "mode", "choice", "Projects",
+     "all: every project. only: just the projects switched on in the Projects tab. "
+     "except: every project but the ones switched off there.", ("all", "only", "except")),
+    ("On/Off", "switch", "projects", "list", "Chosen projects (keys)",
+     "Set from the Projects tab. Global memories made in other projects stay out of recall.", None),
+    ("Desktop chat", "desktop", "enabled", "bool", "Desktop chat memory",
+     "Claude Desktop's chat tab gets its own memory. Off: its memory tools answer that it is off.", None),
+    ("Desktop chat", "desktop", "reads_code", "bool", "Desktop can read Claude Code memories",
+     "Read-only: Desktop's recall also searches Claude Code's approved memories.", None),
+    ("Desktop chat", "desktop", "code_reads", "bool", "Claude Code can read Desktop memories",
+     "Read-only: Desktop memories can show up in Claude Code's recall.", None),
     ("Memory & recall", "recall", "budget_tokens", "int", "Memory block size (tokens)",
      "How much memory goes into each session start. Bigger = more context, more usage.", (1000, 100000)),
     ("Memory & recall", "recall", "preferences_tokens", "int", "Preferences budget (tokens)",

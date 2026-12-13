@@ -76,6 +76,16 @@ def ctx(d: dict, recall, **extra) -> str:
     return call("/api/context", body).get("text") or ""
 
 
+def on(d: dict, part: str) -> bool:
+    """On/Off and Projects (config.active) for this hook's project. Read-only: never creates an ID file."""
+    cfg = config.load()
+    if part != "undo" and not config.paused(cfg) and cfg["switch"]["mode"] == "all":
+        return True  # the common case: skip the project lookup
+    from . import project
+    key = (project.read_id(project.find_root(d.get("cwd") or os.getcwd())) or {}).get("key", "")
+    return config.active(cfg, part, key)
+
+
 def args_of(d: dict) -> dict:
     """Claude Code names the file `file_path` / `notebook_path`; the daemon reads `filePath`."""
     a = dict(d.get("tool_input") or {})
@@ -108,10 +118,14 @@ def out(event: str, text: str) -> dict:
 
 
 def session_start(d):
+    start, rec = on(d, "start"), on(d, "record")
+    if not (start or rec):
+        return {}
     if not ensure_daemon():
         print("claudebrain: daemon did not start; memory is off for this session", file=sys.stderr)
         return {}
-    return out("SessionStart", ctx(d, True, model_hint=model_hint()))
+    text = ctx(d, True if start else False, model_hint=model_hint(), record=rec)
+    return out("SessionStart", text) if start else {}
 
 
 def model_hint() -> str:
@@ -146,8 +160,12 @@ def user_prompt(d):
     mark.unlink(missing_ok=True)
     if not prompt:
         return {}
+    mem, rec = on(d, "prompt"), on(d, "record")
+    if not (mem or rec):
+        return {}
     ensure_daemon()  # it may have stopped itself while idle
-    return out("UserPromptSubmit", ctx(d, "delta", query=prompt, transcript=[{"role": "user", "text": prompt}]))
+    text = ctx(d, "delta" if mem else False, query=prompt, transcript=[{"role": "user", "text": prompt}], record=rec)
+    return out("UserPromptSubmit", text) if mem else {}
 
 
 def pre_tool(d):
@@ -155,16 +173,20 @@ def pre_tool(d):
     if tool.startswith("mcp__claudebrain__"):
         # MCP tools act for "the latest hook call": make that this session (its agent + project), not another
         # session running at the same time. shortcut: two tool calls in the same instant can still cross.
-        ctx(d, False)
+        ctx(d, False, record=False)
         return {}
     if tool.lower() not in EDIT:
         return {}
+    undo, jit = on(d, "undo"), on(d, "jit")
+    if not (undo or jit):
+        return {}
     body = {"session": d.get("session_id"), "call": d.get("tool_use_id") or "", "tool": tool,
-            "args": args_of(d), "cwd": d.get("cwd") or os.getcwd(), "edit": True}
+            "args": args_of(d), "cwd": d.get("cwd") or os.getcwd(), "edit": undo, "jit": jit}
     try:  # undo copy first, then just-in-time rules about this file or command (a note only, never a block)
         r = call("/api/pretool", body, timeout=30)
     except OSError:  # a daemon still on older code: at least keep the undo copy
-        call("/api/checkpoint", body, timeout=30)
+        if undo:
+            call("/api/checkpoint", body, timeout=30)
         return {}
     return out("PreToolUse", r.get("text") or "")
 
@@ -173,13 +195,17 @@ def post_tool(d):
     if command_mark(d).exists():
         return {}
     tool, failed = str(d.get("tool_name") or "?"), d.get("hook_event_name") == "PostToolUseFailure"
+    rec, fixes = on(d, "record"), on(d, "fixes")
+    if not (rec or fixes or (tool.lower() in EDIT and on(d, "undo"))):  # undo: the copy is marked finished
+        return {}
     a = json.dumps(args_of(d))
     res = str(d.get("error") if failed else d.get("tool_response") or "")
     plan = (d.get("tool_input") or {}).get("plan") if tool == "ExitPlanMode" and not failed else None
     swap = ctx(d, False, inject=True, transcript=[{"role": "tool", "text": f"[{tool}] {a[:300]} → {res[:300]}"}],
-               **({"plan": str(plan)} if plan else {}))  # an accepted plan-mode plan: `/brain plan` shows it
+               **({"plan": str(plan)} if plan else {})) if rec else ""  # an accepted plan: `/brain plan` shows it
     r = call("/api/event", {"session": d.get("session_id"), "call": d.get("tool_use_id") or "", "tool": tool,
-                            "args": a[:500], "ok": not failed, "error": res[-500:] if failed else ""})
+                            "args": a[:500], "ok": not failed, "error": res[-500:] if failed else "",
+                            "record": rec, "fixes": fixes})
     # known fixes for this error / notes about this file: the model reads them with the tool result
     hint = "[claudebrain]\n" + r["hint"] if r.get("hint") else ""
     return out(d["hook_event_name"], "\n\n".join(x for x in (swap, hint) if x))
@@ -218,7 +244,7 @@ def command_mark(d: dict) -> Path:
 
 
 def stop(d):
-    if command_mark(d).exists():
+    if command_mark(d).exists() or not on(d, "record"):
         return {}
     text = last_reply(d)
     if text.strip():
@@ -228,6 +254,8 @@ def stop(d):
 
 def end(d):
     """PreCompact / SessionEnd: close the episode now, so a handoff note is written before context is lost."""
+    if not on(d, "record"):
+        return {}
     call("/api/end", {"session": d.get("session_id") or "default"})
     return {}
 

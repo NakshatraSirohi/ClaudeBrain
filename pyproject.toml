@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
+tray = ["pystray", "pillow"]  # tray icon: `claudebrain tray --install`
 embed = ["fastembed"]   # meaning search; without it recall is keyword-only
 
 [project.scripts]

@@ -46,7 +46,7 @@
   /* header: brand, tabs, search, actions; tabs scroll sideways on narrow screens */
   header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
   .bar { max-width: 1180px; margin: 0 auto; padding: 10px 20px; display: grid; gap: 8px 14px; align-items: center;
-         grid-template-columns: auto 1fr auto auto; grid-template-areas: "brand nav theme add" "search search search search"; }
+         grid-template-columns: auto 1fr auto auto auto; grid-template-areas: "brand nav power theme add" "search search search search search"; }
   h1 { grid-area: brand; font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
   h1 span { color: var(--accent); font-weight: 400; font-family: var(--serif); font-style: italic; }
   nav { grid-area: nav; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -55,6 +55,14 @@
   nav button:hover { color: var(--ink); }
   nav button[aria-selected="true"] { color: var(--ink); background: var(--tint); box-shadow: inset 0 -2px 0 var(--accent); }
   #theme { grid-area: theme; }
+  /* main switch: a lamp that is lit while ClaudeBrain is on */
+  #power { grid-area: power; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; }
+  #power::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+  #power[aria-pressed="false"] { color: var(--warn); border-color: var(--warn); }
+  #power[aria-pressed="false"]::before { background: none; border: 2px solid var(--warn); box-shadow: none; }
+  #offdlg .durs { display: grid; gap: 6px; margin-top: 10px; }
+  .projon { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+  .card.off-here { opacity: .72; }
   #addbtn { grid-area: add; white-space: nowrap; }
   #search { grid-area: search; width: 100%; }
   .badge { background: var(--accent); color: var(--accent-ink); border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 5px; font-variant-numeric: tabular-nums; }
@@ -184,7 +192,7 @@
 
   /* tablet */
   @media (max-width: 900px) {
-    .bar { grid-template-columns: 1fr auto auto; grid-template-areas: "brand theme add" "nav nav nav" "search search search"; padding: 8px 14px; }
+    .bar { grid-template-columns: 1fr auto auto auto; grid-template-areas: "brand power theme add" "nav nav nav nav" "search search search search"; padding: 8px 14px; }
     main { padding: 14px 14px 72px; }
     .settings { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .cats { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
@@ -203,7 +211,7 @@
     .card { padding: 12px 12px 10px 16px; }
     .body { font-size: 16px; }
     dialog .row { flex-direction: column; gap: 0; }
-    #addbtn .long { display: none; }
+    #addbtn .long, #power .when { display: none; }
   }
   @media (pointer: coarse) {
     input, select, button { min-height: 40px; }
@@ -222,12 +230,14 @@
       <button role="tab" data-tab="projects">Projects</button>
       <button role="tab" data-tab="tasks">Tasks</button>
       <button role="tab" data-tab="prompts">Prompts</button>
+      <button role="tab" data-tab="desktop">Desktop</button>
       <button role="tab" data-tab="stats">Stats</button>
       <button role="tab" data-tab="health">Health</button>
       <button role="tab" data-tab="settings">Settings</button>
     </nav>
     <label class="sr" for="search">Search memories</label>
     <input id="search" type="search" placeholder="Search memories (words, or meaning with fastembed)…   /">
+    <button class="ghost" id="power" type="button" aria-pressed="true">On</button>
     <button class="ghost" id="theme" type="button" aria-label="Theme: follow the system">Auto</button>
     <button class="primary" id="addbtn"><span aria-hidden="true">+</span> Add<span class="long"> memory</span></button>
   </div>
@@ -261,6 +271,20 @@
 </dialog>
 
 <dialog id="pickdlg" aria-labelledby="picktitle"></dialog>
+<dialog id="offdlg" aria-labelledby="offtitle">
+  <form method="dialog">
+    <h2 id="offtitle" style="margin:0;font-size:16px">Turn ClaudeBrain off</h2>
+    <p class="help" style="margin:4px 0 0">Claude gets no memory and nothing is recorded. Undo copies keep running unless you change that in Settings &gt; On/Off.</p>
+    <div class="durs">
+      <button value="30">For 30 minutes</button>
+      <button value="60">For 1 hour</button>
+      <button value="120">For 2 hours</button>
+      <button value="1440">For a day</button>
+      <button value="0" class="primary">Until I turn it back on</button>
+      <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
 <script>
 "use strict";
 // The token comes in the #fragment (never sent to a server); drop it from the address bar.
@@ -461,18 +485,28 @@ function markFocus() {
 
 // ---------- projects / tasks / health ----------
 async function renderProjects() {
-  const { projects } = await api("/api/overview");
-  $("main").replaceChildren(el("p", { className: "help", textContent: "Every project with memory, most recent session first." }),
-    projects.length ? el("div", { className: "grid" }, ...projects.map(p => el("div", { className: "card proj" },
-      el("h3", { textContent: p.name }), el("div", { className: "path", textContent: p.path || "(folder not known on this machine)" }),
+  const [{ projects }, sw] = await Promise.all([api("/api/overview"), api("/api/switch")]);
+  const isOn = k => sw.mode === "all" || sw.projects.includes(k) === (sw.mode === "only");
+  const toggle = (p, on) => el("label", { className: "projon" },
+    el("input", { type: "checkbox", className: "switch", checked: on, onchange: async e => {
+      try { await api("/api/switch", { project: p.key, on: e.target.checked }); toast(`ClaudeBrain ${e.target.checked ? "on" : "off"} in ${p.name}`); renderProjects(); }
+      catch (x) { toast(x.message, true); e.target.checked = !e.target.checked; } } }),
+    "ClaudeBrain on here");
+  const modeHelp = { all: "ClaudeBrain runs in every project. Switch one off to leave it out.",
+    only: "ClaudeBrain runs only in the projects switched on below. New projects start off.",
+    except: "ClaudeBrain runs in every project except the ones switched off below." }[sw.mode];
+  $("main").replaceChildren(el("p", { className: "help", textContent: "Every project with memory, most recent session first. " + modeHelp +
+      " Where it is off, Claude gets no memory and nothing is recorded; undo copies follow Settings > On/Off." }),
+    projects.length ? el("div", { className: "grid" }, ...projects.map(p => el("div", { className: "card proj" + (isOn(p.key) ? "" : " off-here") },
+      el("h3", { textContent: p.name }), toggle(p, isOn(p.key)), el("div", { className: "path", textContent: p.path || "(folder not known on this machine)" }),
       el("div", { className: "meta", style: "margin-top:6px" },
         el("span", { className: "chip", textContent: "last session: " + (p.last || "none yet") }),
         el("span", { className: "chip", textContent: p.tasks.length + " open task(s)" }),
-        p.pending && el("span", { className: "chip why", textContent: p.pending + " to review" })),
-      p.tasks.length && el("ul", { className: "tasks" }, ...p.tasks.slice(0, 5).map(t => el("li", {}, el("span", { textContent: t.body })))),
+        !!p.pending && el("span", { className: "chip why", textContent: p.pending + " to review" })),
+      !!p.tasks.length && el("ul", { className: "tasks" }, ...p.tasks.slice(0, 5).map(t => el("li", {}, el("span", { textContent: t.body })))),
       p.handoff && el("details", {}, el("summary", { textContent: "Last session note", style: "cursor:pointer" }), p.handoff),
       el("div", { className: "acts" },
-        p.pending && el("button", { className: "primary", textContent: "Review", onclick: () => { S.project = p.key; show("review"); } }),
+        !!p.pending && el("button", { className: "primary", textContent: "Review", onclick: () => { S.project = p.key; show("review"); } }),
         el("button", { textContent: "Memories", onclick: () => { S.project = p.key; S.status = ""; show("all"); } }),
         el("button", { textContent: "Tasks", onclick: () => { S.taskProj = p.key; show("tasks"); } })))))
     : el("p", { className: "empty", textContent: "No projects yet." }));
@@ -542,6 +576,43 @@ async function renderPrompts() {
     form,
     el("h2", { textContent: ps.length ? `Saved prompts (${ps.length})` : "", style: "font-size:15px;margin:22px 0 4px" }),
     ...(cards.length ? cards : [el("p", { className: "empty", textContent: "No saved prompts yet. Add your first one above." })]));
+}
+// ---------- Desktop chat memory ----------
+async function renderDesktop() {
+  const d = await api("/api/desktop");
+  const save = async (key, value) => {
+    try { await api("/api/settings", { changes: [{ section: "desktop", key, value }] }); toast("Saved"); renderDesktop(); }
+    catch (x) { toast(x.message, true); }
+  };
+  const sw = (key, label, help) => el("label", { className: "projon", style: "display:flex;margin:4px 0" },
+    el("input", { type: "checkbox", className: "switch", checked: d.settings[key], onchange: e => save(key, e.target.checked) }),
+    el("span", {}, label, help && el("small", { textContent: " " + help, style: "color:var(--mute);font-weight:400" })));
+  const text = el("textarea", { id: "d-text", required: true, placeholder: "Something Claude should remember in Desktop chats" });
+  const kind = el("select", { ariaLabel: "Type" }, ...["fact", "procedure", "preference", "lesson"].map(t => el("option", { textContent: t })));
+  const form = el("form", { className: "pform", ariaLabel: "Add a Desktop memory" },
+    el("label", { htmlFor: "d-text", textContent: "Add a Desktop memory" }), text,
+    el("div", { className: "acts" }, kind, el("button", { className: "primary", textContent: "Save" })));
+  const call = async (action, extra, msg) => {
+    try { await api("/api/desktop", Object.assign({ action }, extra)); toast(msg); renderDesktop(); } catch (x) { toast(x.message, true); }
+  };
+  form.onsubmit = e => { e.preventDefault(); call("add", { text: text.value, type: kind.value }, "Saved to Desktop memory"); };
+  const cards = d.memories.map(m => el("article", { className: "card" },
+    el("div", { className: "meta" }, el("span", { className: "chip", textContent: m.type }), el("span", { textContent: when(m.created) }),
+      m.created_by === "desktop@model" && el("span", { textContent: "saved by Claude" })),
+    el("div", { className: "body", textContent: m.body }),
+    el("div", { className: "acts" },
+      el("button", { textContent: "Copy to Claude Code", title: "Lands in Claude Code's Review tab as pending; this one stays",
+        onclick: () => call("copy", { id: m.id }, "Copied: approve it in Review and pick where it belongs") }),
+      el("button", { className: "bad", textContent: "Delete", onclick: () => confirm("Delete this Desktop memory?") && call("delete", { id: m.id }, "Deleted") }))));
+  $("main").replaceChildren(
+    el("p", { className: "help", textContent: "Claude Desktop's chat tab has its own memory, apart from Claude Code. Claude saves to it with the remember tool; Desktop has no hooks, so nothing is recorded on its own." }),
+    el("div", { className: "pform" },
+      sw("enabled", "Desktop chat memory", "Off: Desktop's memory tools answer that memory is off."),
+      sw("reads_code", "Desktop can read Claude Code memories", "Read-only."),
+      sw("code_reads", "Claude Code can read Desktop memories", "Read-only.")),
+    form,
+    el("h2", { textContent: d.memories.length ? `Desktop memories (${d.memories.length})` : "", style: "font-size:15px;margin:22px 0 4px" }),
+    ...(cards.length ? cards : [el("p", { className: "empty", textContent: "No Desktop memories yet. Ask Claude in a Desktop chat to remember something, or add one above." })]));
 }
 // ---------- settings ----------
 async function renderSettings() {
@@ -891,6 +962,7 @@ async function show(tab) {
     if (tab === "projects") { refreshBadge(); await renderProjects(); }
     else if (tab === "tasks") { refreshBadge(); await renderTasks(); }
     else if (tab === "prompts") { refreshBadge(); await renderPrompts(); }
+    else if (tab === "desktop") { refreshBadge(); await renderDesktop(); }
     else if (tab === "stats") { refreshBadge(); await renderStats(); }
     else if (tab === "health") { refreshBadge(); await renderHealth(); }
     else if (tab === "settings") { refreshBadge(); await renderSettings(); }
@@ -926,6 +998,26 @@ document.addEventListener("keydown", e => {
   };
   paint();
 }
+
+// ---------- main switch ----------
+async function paintPower(st) {
+  try { st = st || await api("/api/switch"); } catch (e) { return; }
+  const b = $("power"), until = st.until ? new Date(st.until * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
+  b.ariaPressed = String(!st.off);
+  b.replaceChildren(st.off ? "Off" : "On", until && el("span", { className: "when", textContent: " until " + until }));
+  b.title = st.off ? `ClaudeBrain is off${until ? " until " + until : ""}. Click to turn it on.` : "ClaudeBrain is on. Click to turn it off.";
+}
+$("power").onclick = async () => {
+  if ($("power").ariaPressed === "false") {
+    try { await paintPower(await api("/api/switch", { off: false })); toast("ClaudeBrain is on"); } catch (e) { toast(e.message, true); }
+  } else { $("offdlg").returnValue = ""; $("offdlg").showModal(); }
+};
+$("offdlg").addEventListener("close", async () => {
+  const v = $("offdlg").returnValue;
+  if (v === "cancel" || v === "") return;
+  try { await paintPower(await api("/api/switch", { off: true, minutes: +v })); toast("ClaudeBrain is off"); } catch (e) { toast(e.message, true); }
+});
+paintPower(); setInterval(paintPower, 60000);  // a timed "off" ends on its own
 
 // ---------- add dialog ----------
 $("addbtn").onclick = async () => {

@@ -116,7 +116,7 @@ class TestClaudeHooks(unittest.TestCase):
         self.assertEqual(config.model_name(cfg, "default"), "pinned")  # config.toml wins
 
     def test_5d_desktop_chat_bridge(self):
-        """Chat tab: stdio MCP -> daemon /mcp/global; memories saved there are global, never a project's."""
+        """Chat tab: stdio MCP -> daemon /mcp/global; memories saved there go to Desktop's own folder."""
         lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                  {"jsonrpc": "2.0", "method": "notifications/initialized"},
                  {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
@@ -126,10 +126,10 @@ class TestClaudeHooks(unittest.TestCase):
         out = [json.loads(x) for x in r.stdout.splitlines()]
         self.assertEqual([o["id"] for o in out], [1, 2, None])  # no answer to the notification
         self.assertIn("recall", out[0]["result"]["instructions"])
-        self.assertIn("pending", out[1]["result"]["content"][0]["text"])
+        self.assertIn("Desktop memory", out[1]["result"]["content"][0]["text"])
         saved = [p for p in self.home.rglob("*.md") if "user likes short answers" in p.read_text()]
         self.assertEqual(len(saved), 1)
-        self.assertIn("global", str(saved[0]))
+        self.assertEqual(saved[0].relative_to(self.home).parts[0], "desktop")
 
     def test_5e_background_jobs_via_claude_cli(self):
         """Jobs run `claude -p` with no tools, MCP or settings, and our hooks switched off."""
@@ -289,6 +289,39 @@ class TestClaudeHooks(unittest.TestCase):
                    "tool_input": {"text": "A fact"}, "tool_use_id": "m1"})
         cur = json.loads((self.home / "run" / "current.json").read_text())
         self.assertEqual(Path(cur["cwd"]).resolve(), self.proj.resolve())
+
+    def test_5p_off_switch_pauses_hooks_but_keeps_undo(self):
+        """Off: no memory and nothing recorded, by every hook; undo copies go on (keep_undo default)."""
+        sys.path.insert(0, str(ROOT))
+        cfgp = self.home / "config.toml"
+        before = cfgp.read_text()
+        try:
+            cfgp.write_text(before + "[switch]\noff = true\nuntil = 0\n")
+            n = len(self.session()["transcript"])
+            for d in ({"hook_event_name": "UserPromptSubmit", "prompt": "secret thing while off"},
+                      {"hook_event_name": "Stop", "last_assistant_message": "reply while off"},
+                      {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "x"},
+                       "tool_use_id": "off1", "error": "boom"}):
+                r = self.hook(d)
+                self.assertEqual((r.stdout, r.stderr), ("", ""))
+            self.assertEqual(len(self.session()["transcript"]), n)
+            self.assertNotIn("secret thing while off", json.dumps(self.session()))
+            f = self.proj / "off.txt"
+            f.write_text("before\n")
+            tin = {"file_path": str(f), "old_string": "before", "new_string": "after"}
+            self.hook({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": tin, "tool_use_id": "off2"})
+            f.write_text("after\n")
+            subprocess.run([sys.executable, "-m", "claudebrain", "undo"], cwd=self.proj, env=self.env,
+                           capture_output=True, text=True, timeout=30)
+            self.assertEqual(f.read_text(), "before\n")  # the undo copy was made while off
+            cfgp.write_text(before + "[switch]\noff = true\nuntil = 0\nundo = false\n")  # undo switched off too
+            self.hook({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": tin, "tool_use_id": "off3"})
+            f.write_text("after\n")
+            u = subprocess.run([sys.executable, "-m", "claudebrain", "undo"], cwd=self.proj, env=self.env,
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(f.read_text(), "after\n", u.stdout)
+        finally:
+            cfgp.write_text(before)
 
     def test_5g_home_folder_is_never_a_parent_project(self):
         sys.path.insert(0, str(ROOT))
