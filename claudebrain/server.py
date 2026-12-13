@@ -5,6 +5,7 @@ Listens on 127.0.0.1 only and requires a bearer token (~/.claudebrain/run/token)
 import datetime
 import json
 import os
+import random
 import re
 import secrets
 import shutil
@@ -17,13 +18,14 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import cache, care, checkpoints, config, consolidate, embed, episodes, history, lessons, project, recall, store, sync
-from .util import atomic_write
+from .util import atomic_write, tokens
 
 MCP_TOOLS = [
     {"name": "recall",
      "description": "Search your long-term memory (facts, procedures, lessons) for this user and project.",
-     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["query"],
+     "inputSchema": {"type": "object", "additionalProperties": False,
                      "properties": {"query": {"type": "string"},
+                                    "id": {"type": "string", "description": "a memory id (or its last 6 characters): its full text"},
                                     "scope": {"type": "string", "enum": list(store.SCOPES)}}}},
     {"name": "remember",
      "description": ("Save something worth remembering in future tasks. It stays pending until the user approves it. "
@@ -66,6 +68,11 @@ MCP_TOOLS = [
 ]
 
 WORD = re.compile(r"[a-z0-9_./-]{6,}")
+
+
+# a prompt that corrects the assistant: counted per session to compare with and without memory
+CORRECTION = re.compile(r"^\s*(no\b|nope|wrong|that'?s (?:not|wrong)|not what i|i (?:said|meant|asked)|actually\b|"
+                        r"undo|revert|you (?:forgot|missed|broke|didn'?t))", re.I)
 
 
 def words(text: str) -> set:
@@ -136,6 +143,9 @@ class Brain:
         self.last_sync: dict = {}
         self.code = care.code_version()       # code on disk at start: a change means restart (feature: self-restart)
         self.last_sweep = 0.0
+        self.last_session = ""
+        self.arm: dict = {}                   # session -> "on" / "off" (A/B: off = no memory this session)
+        self.jit_cache = (None, [])
         cur = config.home() / "run" / "current.json"
         self.current = json.loads(cur.read_text()) if cur.exists() else {"profile": "default", "project": "", "cwd": ""}
         checkpoints.prune()
@@ -168,6 +178,9 @@ class Brain:
         atomic_write(config.home() / "run" / "current.json", json.dumps(self.current).encode())
 
         session, query = str(d.get("session") or "default"), str(d.get("query") or "")
+        self.last_session = session
+        if d.get("recall") == "delta" and query:
+            recall.log_session(session, add={"prompts": 1, "corrections": int(bool(CORRECTION.search(query)))})
         for s in self.eps.open_sessions():  # a new session in this project ends older idle ones
             if s["session"] != session and s["project"] == proj["key"] and time.time() - s.get("last", 0) > 300:
                 self.eps.close(s["session"])
@@ -194,10 +207,16 @@ class Brain:
             if first:  # build once per session: same bytes every call = Claude prompt cache hit
                 cache.refresh(self.db)
                 text, ids = recall.build(self.db, self.cfg, prof, proj["key"], query)
+                ms = self.cfg.get("measure", {})
+                off = ms.get("ab_enabled") and random.random() < ms.get("ab_off", 1) / max(2, ms.get("ab_of", 5))
+                self.arm[session] = "off" if off else "on"
+                if off:  # A/B: this session runs without memory, to compare
+                    text, ids = "", []
+                recall.log_session(session, arm=self.arm[session], tokens=tokens(text), project=proj["key"])
                 self.frozen[session], self.agent[session] = text, prof
                 self._show(session, text, ids)
             if mode == "delta":  # a new user message: only memories the block doesn't have
-                if first or not query:
+                if first or not query or self.arm.get(session) == "off":
                     return res | {"text": swap}
                 cache.refresh(self.db)
                 text, ids = recall.delta(self.db, self.cfg, prof, proj["key"], query, self.shown[session])
@@ -212,6 +231,7 @@ class Brain:
             sh[i] = words(ln.split("] ", 1)[-1])
         if ids:
             recall.bump(ids, "shown")
+            recall.log_session(session, add={"shown": len(ids)})
 
     def _used(self, session, transcript) -> None:
         """A memory counts as used when the reply repeats enough of its distinctive words."""
@@ -222,6 +242,7 @@ class Brain:
             sh[i] = set()  # count once per session
         if used:
             recall.bump(used, "used")
+            recall.log_session(session, add={"used": len(used)})
 
     def _save_plan(self, text, prof, key) -> None:
         old = store.latest("plan", prof, key)
@@ -235,6 +256,36 @@ class Brain:
         return checkpoints.before(str(d.get("session") or "default"), str(d.get("call") or ""), str(d.get("tool") or ""),
                                   a, str(d.get("cwd") or ""), self.current.get("project", ""))
 
+    def pretool(self, d: dict) -> dict:
+        """Before any tool call: undo copy for edits, then just-in-time rules about the file or command it touches.
+        Only ever adds a note; never blocks or changes the call."""
+        res = {"ok": True, "text": ""}
+        if d.get("edit"):
+            res |= self.checkpoint(d) or {}
+        jc = self.cfg.get("jit", {})
+        session = str(d.get("session") or "default")
+        a = d.get("args") if isinstance(d.get("args"), dict) else {}
+        target = " ".join(str(a[k]) for k in ("file_path", "path", "notebook_path", "command", "pattern", "url")
+                          if isinstance(a.get(k), str))
+        if not jc.get("enabled") or not target.strip() or self.arm.get(session) == "off":
+            return res
+        s = next((x for x in self.eps.open_sessions() if x["session"] == session), {})
+        seen = set(s.get("noted") or [])
+        with self.dblock:
+            cache.refresh(self.db)
+            sig = self.db.execute("SELECT COUNT(*), MAX(mtime) FROM mem WHERE dead=0").fetchone()
+            if self.jit_cache[0] != sig:
+                self.jit_cache = (sig, recall.jit_index(self.db))
+        hits = recall.jit_match(self.jit_cache[1], target, self.current.get("project", ""), skip=seen,
+                                limit=jc.get("max_per_call", 2))
+        if hits:
+            if s:
+                self.eps.update(session, noted=list(seen | {i for i, _ in hits}))
+            recall.bump([i for i, _ in hits], "shown")
+            recall.log_session(session, add={"shown": len(hits)})
+            res["text"] = "[claudebrain] Before this call, from memory:\n" + "\n".join(ln[:600] for _, ln in hits)
+        return res
+
     def event(self, d: dict) -> dict:
         """Log a tool call; answer with notes for the model: known fixes, notes about the file touched."""
         self.last_activity = time.time()
@@ -242,6 +293,8 @@ class Brain:
         if d.get("call"):
             checkpoints.after(session, str(d["call"]))
         s = self.eps.event(session, d.get("tool", "?"), d.get("args", ""), ok, d.get("error", ""))
+        if not ok:
+            recall.log_session(session, add={"errors": 1})
         if not s:
             return {"ok": True, "hint": ""}
         try:
@@ -392,7 +445,20 @@ class Brain:
         prof, proj = self.current["profile"], self.current["project"]
         if glob:  # /mcp/global: a client with no project folder (Claude Desktop chat) sees global memory only
             proj = ""
+        if name == "recall" and a.get("id"):
+            mid = str(a["id"]).upper()
+            with self.dblock:
+                cache.refresh(self.db)
+                row = [r for r in self.db.execute("SELECT id, path FROM mem WHERE dead=0 AND status='approved'")
+                       if r[0].endswith(mid)]
+            if len(row) != 1:
+                raise ValueError(f"no single approved memory with id {a['id']}")
+            m = store.read(row[0][1])
+            recall.bump([m["id"]], "used")
+            return f"[{m['type']} · {m['scope']} · id {m['id'][-6:]}]\n{m['body']}"
         if name == "recall":
+            if not str(a.get("query") or "").strip():
+                raise ValueError("give a query or an id")
             scopes = [a["scope"]] if a.get("scope") in store.SCOPES else store.SCOPES
             with self.dblock:
                 cache.refresh(self.db)
@@ -406,9 +472,15 @@ class Brain:
                 return "Already in memory; nothing saved."
             kind = a.get("type") if a.get("type") in ("fact", "procedure", "preference", "lesson") else "fact"
             exp = care.expiry(a.get("expires"))
-            m = store.write(str(a["text"])[:2000], kind, scope, prof, proj, status="pending",
-                            tags=care.with_expiry([], exp), created_by=f"{prof}@model")
-            return f"Saved as pending ({m['id']}); the user will review it."
+            text = str(a["text"])[:2000]
+            tags = care.with_expiry(care.source_tags(text, proj) if self.cfg["review"].get("track_sources") else [], exp)
+            m = store.write(text, kind, scope, prof, proj, status="pending", tags=tags, created_by=f"{prof}@model")
+            with self.dblock:
+                cache.refresh(self.db)
+                clash = care.contradictions(self.db, self.cfg, m["id"], text)
+            note = "".join(f"\nIt may contradict approved memory {i[-6:]} ({why}): {' '.join(b.split())[:200]}"
+                           for i, b, why in clash)
+            return f"Saved as pending ({m['id']}); the user will review it." + note
         if name == "search_history":
             with self.dblock:
                 cache.refresh(self.db)
@@ -422,6 +494,8 @@ class Brain:
                 raise ValueError(f"no single memory with id {a['id']}")
             verdict = a["verdict"] if a["verdict"] in ("useful", "outdated") else "wrong"
             recall.bump(hits, verdict)
+            if verdict != "useful" and self.last_session:
+                recall.log_session(self.last_session, add={"wrong": 1})
             wrong = recall.load_stats().get(hits[0], {}).get("wrong", 0)
             if verdict == "outdated" or wrong >= self.cfg["review"]["wrong_limit"]:
                 with self.dblock:
@@ -482,6 +556,15 @@ class Brain:
             b = care.backup(self.cfg)
             if b:
                 log("backup", path=str(b))
+            dg = self.cfg.get("digest", {})
+            mark = config.home() / "run" / "digest.json"
+            last = json.loads(mark.read_text()).get("at", 0) if mark.exists() else 0
+            if dg.get("enabled") and time.time() - last > dg.get("every_days", 7) * 86400:
+                with self.dblock:
+                    text = care.digest_text(care.digest(self.db, self.cfg))
+                atomic_write(mark, json.dumps({"at": time.time(), "text": text}).encode())
+                if last:  # not on the very first run
+                    notify("claudebrain: weekly review", text + ". Open: claudebrain ui")
         except OSError as e:
             log("upkeep-error", error=str(e))
 
@@ -612,6 +695,8 @@ class Brain:
                 if m["status"] == "pending" and len(out) < 200:
                     row["similar"] = [{"id": i, "body": b, "score": sc}
                                       for i, b, sc in care.similar(self.db, self.cfg, mid, m["body"])]
+                    row["contradicts"] = [{"id": i, "body": b, "why": w}
+                                          for i, b, w in care.contradictions(self.db, self.cfg, mid, m["body"])]
                 out.append(row)
             counts = dict(self.db.execute("SELECT status, COUNT(*) FROM mem WHERE dead=0 AND type!='episode' GROUP BY 1"))
         sort = d.get("sort")
@@ -656,6 +741,15 @@ class Brain:
             changes["importance"] = max(0.0, min(1.0, float(d.get("importance") or 0)))
         elif action == "expires":
             changes["tags"] = care.with_expiry(m["tags"], care.expiry(d.get("expires")))
+        elif action == "promote":  # into CLAUDE.md, then out of recall (promote.retire)
+            if m["status"] != "approved":
+                raise ValueError("approve it first")
+            path = care.claude_md(m)
+            changes["tags"] = [t for t in m["tags"] if t != "in:claude_md"] + ["in:claude_md"]
+            new = store.revise(m, m["profile"] or "default", m["project"], **changes)
+            return {"id": new["id"], "claude_md": str(path)}
+        elif action == "promote_no":
+            changes["tags"] = m["tags"] + ["promote:no"]
         elif action == "claude_md":
             if m["status"] != "approved":
                 raise ValueError("approve it first")
@@ -685,9 +779,10 @@ class Brain:
         if scope.endswith("/local") and key not in project.list_projects() and key != self.current.get("project"):
             raise ValueError("pick a project for a project scope")
         prof = self.current.get("profile") or "default"
-        m = store.write(str(d.get("text") or "")[:4000], kind, scope, prof, key,
-                        importance=float(d.get("importance") or 0.5),
-                        tags=care.with_expiry([], care.expiry(d.get("expires"))), created_by=f"{prof}@user")
+        text = str(d.get("text") or "")[:4000]
+        src = care.source_tags(text, key) if self.cfg["review"].get("track_sources") and scope.endswith("/local") else []
+        m = store.write(text, kind, scope, prof, key, importance=float(d.get("importance") or 0.5),
+                        tags=care.with_expiry(src, care.expiry(d.get("expires"))), created_by=f"{prof}@user")
         return {"id": m["id"]}
 
     def tasks_api(self, d: dict) -> dict:
@@ -699,6 +794,14 @@ class Brain:
         elif d.get("action") == "done":
             done_task(key, str(d.get("id") or ""), prof)
         return {"tasks": [{"id": t["id"][-6:], "body": t["body"]} for t in store.open_tasks(key)]}
+
+    def insights(self, d: dict) -> dict:
+        """Health and Review: effectiveness, A/B comparison, weekly digest, memories ready for CLAUDE.md."""
+        with self.dblock:
+            cache.refresh(self.db)
+            return {"effectiveness": care.effectiveness(self.db), "digest": care.digest(self.db, self.cfg),
+                    "stats": care.stats(self.db, self.cfg), "budget": recall.budget_for(self.cfg), "mode": self.cfg["recall"].get("mode"),
+                    "promote": [{"id": i, "body": b, "uses": u} for i, b, u in care.promotion_candidates(self.db, self.cfg)[:20]]}
 
     def overview(self, d: dict) -> dict:
         with self.dblock:
@@ -721,6 +824,30 @@ class Brain:
             for sec, vals in config.save_settings(d["changes"]).items():
                 self.cfg[sec].update(vals)
         return config.settings_view()
+
+    def reset(self, d: dict) -> dict:
+        """Danger zone. Needs confirm == "DELETE"; waits for any background job, then wipes and starts clean."""
+        if d.get("confirm") != "DELETE":
+            raise ValueError('type DELETE to confirm')
+        with self.joblock, self.dblock:
+            self.db.close()
+            try:
+                res = care.reset(self.cfg, bool(d.get("everything")), d.get("backup", True) is not False)
+            finally:
+                self.db = cache.connect()
+            fresh = config.load()
+            for sec, vals in fresh.items():  # in place: other threads hold these dicts
+                if isinstance(vals, dict) and isinstance(self.cfg.get(sec), dict):
+                    self.cfg[sec].clear()
+                    self.cfg[sec].update(vals)
+            for m in (self.frozen, self.agent, self.pending, self.shown):
+                m.clear()
+            self.eps = episodes.Episodes()
+            self.last_sync = {}
+            if res["settings_reset"]:
+                self.current = {"profile": "default", "project": "", "cwd": ""}
+        log("reset", **res)
+        return res
 
     def storage(self, d: dict) -> dict:
         """Where memory syncs and backs up. actions: status, drives, browse, check, use (path, create?), auto,
@@ -850,11 +977,11 @@ def _handler(brain: Brain, tok: str):
                     return self._send(202) if r is None else self._send(200, r)
                 fn = {"/api/context": brain.context, "/api/event": brain.event,
                       "/api/end": brain.end, "/api/sync": brain.sync_now,
-                      "/api/process": brain.process, "/api/checkpoint": brain.checkpoint, "/api/flush": brain.flush,
+                      "/api/process": brain.process, "/api/checkpoint": brain.checkpoint, "/api/pretool": brain.pretool, "/api/insights": brain.insights, "/api/flush": brain.flush,
                       "/api/consolidate": brain.consolidate_now,
                       "/api/memories": brain.memories, "/api/review": brain.review, "/api/bulk": brain.bulk,
                       "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/overview": brain.overview,
-                      "/api/doctor": brain.doctor, "/api/settings": brain.settings, "/api/storage": brain.storage, "/api/backup": brain.backup_now,
+                      "/api/doctor": brain.doctor, "/api/settings": brain.settings, "/api/storage": brain.storage, "/api/reset": brain.reset, "/api/backup": brain.backup_now,
                       "/api/sweep": brain.sweep_now}.get(self.path)
                 if not fn:
                     return self._send(404, {"error": "not found"})

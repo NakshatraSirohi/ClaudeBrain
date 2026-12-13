@@ -50,6 +50,13 @@ def bump(ids, field: str, n: int = 1) -> None:
     save_stats(st)
 
 
+def carry(old: str, new: str) -> None:
+    st = load_stats()
+    if old in st:
+        st[new] = st.pop(old)
+        save_stats(st)
+
+
 def rank(st: dict, mid: str) -> float:
     e = st.get(mid, {})
     return (1 + e.get("used", 0) + 2 * e.get("useful", 0)) / (1 + 0.2 * e.get("shown", 0)) * 0.3 ** e.get("wrong", 0)
@@ -65,6 +72,83 @@ def faded(st: dict, mid: str, now_ms: float, days: int) -> bool:
     e = st.get(mid, {})
     return (now_ms - ulid_ms(mid)) > days * DAY and e.get("shown", 0) >= 5 and not e.get("used") \
         and not e.get("useful")
+
+
+# ---- per-session log: how much memory was shown and used, errors and corrections (Health tab, A/B) ----
+def _log_path():
+    return config.home() / "run" / "recall-log.json"
+
+
+def load_log() -> dict:
+    try:
+        return json.loads(_log_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def log_session(session: str, add: dict | None = None, **set_) -> None:
+    """Update one session's row: set fields, or add to counters. Rows older than 60 days are dropped."""
+    lg, now = load_log(), time.time()
+    row = lg.setdefault(session, {"t": now, "arm": "on", "tokens": 0, "shown": 0, "used": 0, "wrong": 0,
+                                  "errors": 0, "corrections": 0, "prompts": 0})
+    row.update(set_)
+    for k, n in (add or {}).items():
+        row[k] = row.get(k, 0) + n
+    lg = {k: v for k, v in lg.items() if now - v.get("t", now) < 60 * 86400}
+    atomic_write(_log_path(), json.dumps(lg).encode())
+
+
+def use_rate(days: int = 30) -> float | None:
+    """Share of shown memories that got used, over recent sessions with memory on. None until 20 were shown."""
+    cut = time.time() - days * 86400
+    rows = [r for r in load_log().values() if r.get("t", 0) > cut and r.get("arm") == "on"]
+    shown = sum(r.get("shown", 0) for r in rows)
+    return sum(r.get("used", 0) for r in rows) / shown if shown >= 20 else None
+
+
+def demoted(st: dict, mid: str, after: int) -> bool:
+    e = st.get(mid, {})
+    return e.get("shown", 0) >= after and not e.get("used") and not e.get("useful")
+
+
+# ---- just-in-time rules: a memory about a file or command, shown right before a tool call touches it ----
+_TRIG = re.compile(r"`([^`\n]{4,120})`|((?:[\w.~-]+/)+[\w.-]+/?)|\b([\w-]+\.(?:py|js|ts|tsx|json|toml|md|sh|go|rs|yml|yaml|env|lock|sql|html|css))\b")
+_RULE = re.compile(r"\b(never|don'?t|do not|must|always|avoid|only|before|instead of|not)\b", re.I)
+
+
+def triggers(body: str, tags) -> list:
+    """Paths, file names and commands a memory is about (tags `when:X` too). Only memories that state a rule."""
+    out = [t[5:] for t in tags if t.startswith("when:") and len(t) > 7]
+    if len(body) > 400:  # a rule is short; long notes and procedures only mention files in passing
+        return out
+    for sent in re.split(r"(?<=[.!?;])\s+|\n+", body):
+        if not _RULE.search(sent):  # the file or command must be in the same sentence as the rule word
+            continue
+        for m in _TRIG.finditer(sent):
+            t = (m.group(1) or m.group(2) or m.group(3)).strip().strip("/")
+            if len(t) >= 4 and t not in out:
+                out.append(t)
+    return out[:8]
+
+
+def jit_index(db) -> list:
+    """[(id, line, [triggers])] over approved rule-like memories."""
+    rows = db.execute(f"""SELECT m.id, m.type, m.scope, fts.body, fts.tags FROM fts JOIN mem m ON m.path = fts.path
+                          WHERE m.dead = 0 AND m.status = 'approved'
+                            AND m.type IN ('preference', 'fact', 'lesson', 'fix')""").fetchall()
+    out = []
+    for mid, type_, scope, body, tags in rows:
+        tr = triggers(body, (tags or "").split())
+        if tr:
+            out.append((mid, line(mid, type_, scope, body), tr))
+    return out
+
+
+def jit_match(index: list, target: str, project: str, skip=(), limit: int = 2) -> list:
+    """Memories whose trigger appears in the tool call's path or command (case-insensitive)."""
+    t = target.lower()
+    hits = [(mid, ln) for mid, ln, tr in index if mid not in skip and any(x.lower() in t for x in tr)]
+    return hits[:limit]
 
 
 def _layer(db, scope, profile, project, q):
@@ -102,13 +186,30 @@ def _fuse(fts_rows, vec_rows) -> dict:
     return out
 
 
-def line(mid, type_, scope, body) -> str:
-    return f"- [{type_} · {scope} · id {mid[-6:]}] " + " ".join(body.split())
+def line(mid, type_, scope, body, cut: int = 0) -> str:
+    text = " ".join(body.split())
+    if cut and len(text) > cut:  # one line; recall(id) gives the full text
+        text = text[:cut].rsplit(" ", 1)[0] + " …"
+    return f"- [{type_} · {scope} · id {mid[-6:]}] " + text
+
+
+def left_out(db, cfg) -> set:
+    """Ids kept out of automatic recall: promoted to CLAUDE.md (retire on), and just-in-time rules (skip_in_block)."""
+    out = set()
+    if cfg.get("promote", {}).get("retire", True):
+        out |= {i for (i,) in db.execute("""SELECT m.id FROM mem m JOIN fts ON fts.path = m.path
+                                            WHERE m.dead = 0 AND fts.tags LIKE '%in:claude_md%'""")}
+    if cfg.get("jit", {}).get("enabled") and cfg["jit"].get("skip_in_block"):
+        out |= {mid for mid, _, _ in jit_index(db)}
+    return out
 
 
 def memories(db, cfg, profile, project, query, budget, scopes=SCOPES, skip=(), auto=True):
     """[(id, line)] ranked by relevance x importance x recency x usage, within budget tokens."""
     rc, st, now, q = cfg["recall"], load_stats(), time.time() * 1000, fts_query(query)
+    ad = cfg.get("adapt", {})
+    cut = rc.get("compact_chars", 160) if rc.get("compact") and auto else 0
+    skip = set(skip) | (left_out(db, cfg) if auto else set())
     model = embed.get(cfg)
     qv = embed.vector(model, query) if model is not None and query.strip() else None
     out, carry = [], 0.0
@@ -119,10 +220,11 @@ def memories(db, cfg, profile, project, query, budget, scopes=SCOPES, skip=(), a
         vrows = _vlayer(db, scope, profile, project, qv, cfg["embed"]["min_similarity"]) if qv is not None else []
         fused = _fuse(_layer(db, scope, profile, project, q) if q else [], vrows)
         rows = [(mid, *v) for mid, v in fused.items()
-                if mid not in skip and not (auto and faded(st, mid, now, rc.get("fade_after_days", 30)))]
+                if mid not in skip and not (auto and faded(st, mid, now, rc.get("fade_after_days", 30)))
+                and not (auto and ad.get("enabled") and demoted(st, mid, ad.get("demote_after_shown", 8)))]
         rows.sort(key=lambda r: -r[5] * (0.5 + r[2]) * rank(st, r[0]) / (1 + (now - fresh(st, r[0], r[3])) / DAY / 30))
         for mid, type_, _, _, body, _ in rows:
-            ln = line(mid, type_, scope, body)
+            ln = line(mid, type_, scope, body, cut)
             if used + tokens(ln) <= share:
                 out.append((mid, ln))
                 used += tokens(ln)
@@ -149,18 +251,35 @@ def head(profile, project, cfg) -> list[str]:
     return out
 
 
+CORE_HINT = ("More memory exists than shown here: call the recall tool with a topic when the task needs it, "
+             "or recall with an id for a memory's full text.")
+
+
+def budget_for(cfg) -> int:
+    """Session block size: core or full, shrunk when little of what is shown gets used (adapt)."""
+    rc, ad = cfg["recall"], cfg.get("adapt", {})
+    b = rc.get("core_tokens", 3000) if rc.get("mode") == "core" else rc["budget_tokens"]
+    rate = use_rate() if ad.get("enabled") else None
+    if rate is not None and rate < ad.get("target_use_rate", 0.2):
+        b = max(ad.get("min_tokens", 1000), int(b * max(rate / ad["target_use_rate"], 0.25)))
+    return b
+
+
 def build(db, cfg: dict, profile: str, project: str, query: str, scopes=SCOPES, auto=True):
     """The session's <memory> block. Returns (text, [shown ids])."""
     rc = cfg["recall"]
     top = head(profile, project, cfg)
-    budget = rc["budget_tokens"] - sum(tokens(x) for x in top)
+    budget = (budget_for(cfg) if auto else rc["budget_tokens"]) - sum(tokens(x) for x in top)
 
     prefs, spent = [], 0
-    for (body,) in db.execute("""SELECT fts.body FROM fts JOIN mem m ON m.path = fts.path
-                                 WHERE m.type='preference' AND m.status='approved' AND m.dead=0
-                                 ORDER BY m.importance DESC, m.created DESC"""):
+    out_ids = left_out(db, cfg) if auto else set()
+    for mid, body in db.execute("""SELECT m.id, fts.body FROM fts JOIN mem m ON m.path = fts.path
+                                   WHERE m.type='preference' AND m.status='approved' AND m.dead=0
+                                   ORDER BY m.importance DESC, m.created DESC"""):
+        if mid in out_ids:
+            continue
         ln = "- " + " ".join(body.split())
-        if spent + tokens(ln) > rc["preferences_tokens"]:
+        if spent + tokens(ln) > min(rc["preferences_tokens"], max(0, budget // 2)):
             break
         prefs.append(ln)
         spent += tokens(ln)
@@ -168,7 +287,7 @@ def build(db, cfg: dict, profile: str, project: str, query: str, scopes=SCOPES, 
     mems = memories(db, cfg, profile, project, query, budget - spent, scopes, auto=auto)
     if not top and not prefs and not mems:
         return "", []
-    out = ["<memory>", RULE, *top]
+    out = ["<memory>", RULE + (" " + CORE_HINT if auto and rc.get("mode") == "core" else ""), *top]
     if prefs:
         out += ["## Preferences", *prefs]
     if mems:

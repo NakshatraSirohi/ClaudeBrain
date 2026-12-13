@@ -18,6 +18,9 @@ step-by-step simulated session, open [OVERVIEW.html](OVERVIEW.html) in a browser
   your preferences and relevant memories.
 - **Lessons you approve:** after a session Claude proposes up to 3 lessons; nothing is recalled until you approve it.
 - **Fact check:** a draft handoff or lesson loses any claim the session record does not back.
+- **Fewer, better memories:** a small start block (the rest on demand), one line per memory, unused memories leave
+  the block, strict lesson extraction, memories tied to the files they describe, contradiction warnings, rules shown
+  just before Claude touches their file, and a Stats tab that shows whether memory helps.
 - **Undo without git:** `/brain undo` puts back Claude's file changes, including ones made through shell commands.
 - **Memory that stays true:** memories that expire, go unused or that Claude marks wrong go back to your review with
   the reason; similar memories are shown side by side so contradictions get caught. Nothing is deleted without you.
@@ -90,18 +93,18 @@ The daemon is started by the hooks and stops itself after 30 idle minutes.
 
 | When | What ClaudeBrain does |
 |---|---|
-| A session starts | Adds a `<memory>` block: project brief, last handoff, latest plan, open tasks, preferences, relevant memories |
+| A session starts | Adds a small `<memory>` block (about 3,000 tokens): project brief, last handoff, latest plan, open tasks, preferences, the most relevant memories, one line each. Claude fetches more with `recall` |
 | You send a prompt | Adds memories relevant to it that aren't in the block yet |
-| Claude edits a file or runs a shell command | Copies what may change, so `/brain undo` can put it back |
+| Claude edits a file or runs a shell command | Copies what may change, so `/brain undo` can put it back; shows an approved rule about that file or command, once per session |
 | A tool call names a file | Adds short notes about that file |
 | A command fails | Adds fixes that worked for the same error before; saves a new fix when a retry succeeds |
 | You accept a plan in plan mode | Saves it; the next session sees it |
-| `/compact` or the session ends | Writes a handoff note and archives the session |
+| `/compact` or the session ends | Writes a handoff (Goal, Done, Verified, Not done, Next) and archives the session |
 | You are idle for 2 minutes | Background `claude -p` job: better handoff, updated brief, up to 3 lessons (pending) |
 | Once a day, when idle | Proposes merges of near-duplicate memories (pending) |
 | Every 5 minutes | Syncs with your sync folder, if one is set up |
 | Every hour | Sends approved memories back to review if they expired, were marked wrong 3 times, or were shown often but never used |
-| Every week | Writes a backup zip to `~/.claudebrain/backups` (keeps the newest 8) |
+| Every week | Writes a backup zip to `~/.claudebrain/backups` (keeps the newest 8) and a digest: new, back in review, possible contradictions, ready for CLAUDE.md |
 | ClaudeBrain's code changes | The daemon restarts itself when idle; open sessions stay open |
 
 Background jobs use your Claude login and count toward its usage limits: about 1–2 calls per finished session.
@@ -135,6 +138,21 @@ version its own agent (`opus-5-5`); `/brain agents family` switches back. The ag
 An approved memory that expired, was marked wrong 3 times, or was shown 5+ times in 30 days and never used goes back
 to *pending* with its reason; approve it again to keep it. Rejected memories and older versions stay on disk.
 
+### Fewer, better memories
+
+| Feature | What it does | Setting (Settings tab) |
+|---|---|---|
+| Is memory helping? | Stats tab: share of shown memories that got used, sessions, start-block size, suggestions with a button to the setting | — |
+| Compare with and without | N in every M sessions start with no memory; Stats compares errors, corrections and wrong marks | Measure & adapt (off by default) |
+| Small start | `core`: small block, the rest through `recall`; `full`: everything relevant up front | Memory & recall |
+| Adapt to usage | A memory shown 8 times and never used leaves the start block; low use shrinks the block | Measure & adapt |
+| One line per memory | Long memories are cut to one line; `recall` with the id gives the full text | Memory & recall |
+| Lesson strictness | relaxed, balanced, strict, very strict or your own rules; general advice is dropped before review | Lesson quality |
+| Memories tied to files | A memory naming a file goes back to review when the file is gone or changed | Lesson quality |
+| Contradictions | A memory disagreeing with an approved one is flagged in Claude's reply and on the Review card | Lesson quality |
+| Just-in-time rules | A short rule ("never", "must", "don't") naming a file, folder or command is shown right before Claude touches it; a note, never a block | Memory & recall |
+| Proven memories | Used 10+ times, never wrong: offered for CLAUDE.md; Promote writes it there and takes it out of recall | Lesson quality |
+
 ## Commands
 
 Inside Claude Code: `/remember <text>` saves your own memory, `/review` lists what waits for approval, and
@@ -163,10 +181,14 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
   `e` edit, `x` select, `/` search.
 - **Memories:** filter by status, type, project and scope; sort by date, use or importance; search by words or meaning;
   usage stats; change type, scope, importance or expiry.
-- **Projects**, **Tasks** and **Health** (the `doctor` checks, back up now, check memories now).
-- **Settings:** every setting by category (Memory & recall, Review & cleanup, Background jobs, Search, Sync & backup,
+- **Projects**, **Tasks**, **Stats** (overview with suggestions, and every measure in detail) and **Health** (the
+  `doctor` checks, back up now, check memories now).
+- **Settings:** every setting by category (Memory & recall, Measure & adapt, Lesson quality, Review & cleanup, Background jobs, Search, Sync & backup,
   Notifications & daemon, Advanced), with its default, range and "Reset to default". Saving checks the values,
-  keeps your comments in `config.toml` and takes effect at once.
+  keeps your comments in `config.toml` and takes effect at once. **Danger zone:** "Delete all memories" or "Reset
+  ClaudeBrain", each behind typing DELETE, with a backup zip first.
+
+The page works on a phone or tablet and has Auto / Light / Dark themes.
 
 **Undo** covers Edit, Write, MultiEdit, NotebookEdit and shell commands that change files (`rm`, `mv`, `cp`, `sed -i`,
 `>`, …). A file changed after Claude's step is skipped unless `--force`. Scripts, `git`, `find -delete`, `xargs` and
@@ -197,7 +219,7 @@ Through the `claudebrain` MCP server; Claude uses them on its own, or ask ("sear
 
 | Tool | Does |
 |---|---|
-| `recall` | Search memory (optionally one scope), including faded memories |
+| `recall` | Search memory (optionally one scope), including faded memories; with an `id`, one memory's full text |
 | `remember` | Save a fact, procedure, preference or lesson; pending until you approve. Optional `expires` |
 | `search_history` · `read_session` | Search and read past sessions of this project |
 | `memory_feedback` | Mark a recalled memory useful, wrong (ranked down; after 3, back to review) or outdated (back to review) |
@@ -217,7 +239,10 @@ are not recorded, so they give no lessons or handoffs.
 | `[lessons] model` | `""` (your last session's model) | Pin a cheaper model for background jobs |
 | `[lessons] idle_seconds` | `120` | Wait longer before background jobs run |
 | `[lessons] verify` | `true` | `false` skips the fact-check call (less usage, more mistakes) |
+| `[recall] mode` | `"core"` | `"full"` puts everything relevant in the start block (more tokens, fewer `recall` calls) |
 | `[recall] budget_tokens` | `12000` | Make the memory block smaller or larger |
+| `[lessons] strictness` | `"balanced"` | `"strict"` or `"very strict"` if review fills with generic advice |
+| `[measure] ab_enabled` | `false` | `true` to compare sessions with and without memory on the Stats tab |
 | `[profiles.NAME] match` | — | Let several models share one agent |
 | `[daemon] notify` | `true` | `false` turns off desktop popups |
 | `[sync] folder` | `""` (auto-detect marked drives) | Sync with a folder on any drive or partition |
@@ -233,6 +258,9 @@ are not recorded, so they give no lessons or handoffs.
 - **Teach a preference for every project:** `claudebrain remember --type preference --scope shared/global "answer briefly"`
 - **Claude broke something:** `/brain undo --list`, then `/brain undo` or `/brain undo --all`.
 - **Accept what Claude learned:** `claudebrain review` in a terminal.
+- **Is memory helping?** Open the Stats tab; for a real test turn on Compare with and without (e.g. 1 in 5 sessions).
+- **A rule about one file keeps being forgotten:** `/remember never write into vendor/legacy/`; it is shown right
+  before Claude touches that folder.
 - **Claude believes something wrong:** `claudebrain brief --edit`, or find the memory with `claudebrain ui` and reject it.
 - **Before shutting down or switching machines:** `claudebrain flush --wait`.
 - **A fact that will stop being true:** `/remember staging is down until Friday --expires 3d`.
@@ -251,6 +279,9 @@ are not recorded, so they give no lessons or handoffs.
 | Two folders share memory by mistake | `claudebrain fork` in the copy |
 | Undo skipped a file | It changed after that step: `undo --force`, or restore it by hand |
 | Search seems stale | `claudebrain rebuild` |
+| Claude seems to miss things it used to know | Raise Settings > Memory & recall > Core block size, or set Session start to `full` |
+| A rule note appears before an unrelated command | Make the memory more specific, or turn off Just-in-time rules |
+| A contradiction warning is wrong | It's a word-level check: approve to keep both, or turn off Warn about contradictions |
 | Sync says the folder is not found | Plug in and mount the drive, or choose a folder again |
 | Anything else seems off | `claudebrain doctor` lists what's wrong and how to fix it |
 | Memory page says "unauthorized" | Open it with `claudebrain ui`, not a bookmark: the token is part of the address |

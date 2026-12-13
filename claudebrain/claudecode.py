@@ -157,10 +157,16 @@ def pre_tool(d):
         # session running at the same time. shortcut: two tool calls in the same instant can still cross.
         ctx(d, False)
         return {}
-    if tool.lower() in EDIT:  # undo without git: copy what this call may change
-        call("/api/checkpoint", {"session": d.get("session_id"), "call": d.get("tool_use_id") or "", "tool": tool,
-                                 "args": args_of(d), "cwd": d.get("cwd") or os.getcwd()}, timeout=30)
-    return {}
+    if tool.lower() not in EDIT:
+        return {}
+    body = {"session": d.get("session_id"), "call": d.get("tool_use_id") or "", "tool": tool,
+            "args": args_of(d), "cwd": d.get("cwd") or os.getcwd(), "edit": True}
+    try:  # undo copy first, then just-in-time rules about this file or command (a note only, never a block)
+        r = call("/api/pretool", body, timeout=30)
+    except OSError:  # a daemon still on older code: at least keep the undo copy
+        call("/api/checkpoint", body, timeout=30)
+        return {}
+    return out("PreToolUse", r.get("text") or "")
 
 
 def post_tool(d):

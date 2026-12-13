@@ -112,6 +112,21 @@ def _files_touched(events) -> list[str]:
     return files[:30]
 
 
+_CHECK = re.compile(r"\b(test|tests|pytest|unittest|jest|vitest|mocha|cargo (?:test|check|clippy)|go (?:test|vet)|"
+                    r"make (?:test|check)|lint|ruff|flake8|mypy|tsc|eslint|doctor|check)\b")
+
+
+def _checks(events) -> list[str]:
+    """The last result of each test / check command, e.g. "`python -m unittest` passed"."""
+    last = {}
+    for e in events:
+        m = re.search(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)"', e["args"])
+        cmd = m.group(1)[:120] if m else ""
+        if e["tool"].lower() == "bash" and cmd and _CHECK.search(cmd):
+            last[cmd] = "passed" if e["ok"] else "FAILED"
+    return [f"`{c}` {r}" for c, r in list(last.items())[-5:]]
+
+
 def write_handoff(s: dict) -> dict:
     """Mechanical 'last time' note, written the moment a session closes (needs no model).
     The model replaces it later with a better summary (lessons.review)."""
@@ -121,13 +136,15 @@ def write_handoff(s: dict) -> dict:
     last_reply = next((m["text"] for m in reversed(s.get("transcript") or []) if m["role"] == "assistant"), "")
     lines = [f"Last session: {started:%Y-%m-%d %H:%M} ({mins} min)"]
     if s["queries"]:
-        lines.append(f"You asked: {s['queries'][0][:500]}")
+        lines.append(f"Goal: {s['queries'][0][:500]}")
         lines += [f"Then: {q[:300]}" for q in s["queries"][1:][-5:]]
     files = _files_touched(s["events"])
     if files:
-        lines.append("Files touched: " + ", ".join(files))
+        lines.append("Done (files changed): " + ", ".join(files))
+    checks = _checks(s["events"])
+    lines.append("Verified: " + ("; ".join(checks) if checks else "no test or check ran"))
     if errors:
-        lines.append(f"Errors: {len(errors)} (last: {errors[-1]['tool']} {errors[-1]['error'][:200]})")
+        lines.append(f"Not done / failing: {len(errors)} error(s) (last: {errors[-1]['tool']} {errors[-1]['error'][:200]})")
     if last_reply:
         lines.append(f"Last reply: {last_reply[:800]}")
     return store.write("\n".join(lines), "handoff", "profile/local", s["profile"], s["project"],

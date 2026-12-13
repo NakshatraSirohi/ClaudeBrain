@@ -4,100 +4,207 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>claudebrain</title>
+<script>
+  // theme before first paint: "light", "dark", or follow the system
+  (function () { try { var t = localStorage.getItem("cb-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {} })();
+</script>
 <style>
-  :root { --bg:#f5f5f2; --card:#fff; --ink:#1c1c1a; --mute:#66645e; --line:#dddbd4; --accent:#b4552d;
-          --ok:#2e7d4f; --warn:#a86b00; --bad:#b3261e; --chip:#efede6; --focus:#2b5fd9; }
+  /* Cyanotype archive: fog paper and Prussian-blue ink; memory text set like notes on index cards */
+  :root {
+    color-scheme: light;
+    --bg:#e8ecf0; --card:#fbfcfd; --sunk:#f1f4f7; --ink:#16212c; --mute:#56636f; --line:#cfd7df;
+    --accent:#1d4e89; --accent-ink:#fff; --tint:#e2ebf6;
+    --ok:#26704f; --warn:#94600b; --bad:#b02c39; --chip:#e4e9ef; --focus:#1d4e89;
+    --t-fact:#1d4e89; --t-lesson:#6b3fa0; --t-fix:#b02c39; --t-procedure:#26704f; --t-preference:#94600b; --t-note:#8a96a3;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    --serif: "Iowan Old Style", Charter, "Bitstream Charter", "Source Serif Pro", "Noto Serif", Georgia, serif;
+    --r: 8px;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg:#0f1620; --card:#16202d; --sunk:#121a25; --ink:#e2e9f1; --mute:#93a2b3; --line:#263446;
+    --accent:#86b6ef; --accent-ink:#0b1622; --tint:#1b2c42;
+    --ok:#72cfa0; --warn:#e6b257; --bad:#f2878f; --chip:#1f2b3b; --focus:#9cc4f5;
+    --t-fact:#86b6ef; --t-lesson:#b99af0; --t-fix:#f2878f; --t-procedure:#72cfa0; --t-preference:#e6b257; --t-note:#6b7a8c;
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#191917; --card:#232320; --ink:#ecebe6; --mute:#a3a198; --line:#3a3934; --accent:#e08a5f;
-            --ok:#6cc08f; --warn:#e0a640; --bad:#f08079; --chip:#2e2d29; --focus:#7aa2ff; } }
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg:#0f1620; --card:#16202d; --sunk:#121a25; --ink:#e2e9f1; --mute:#93a2b3; --line:#263446;
+      --accent:#86b6ef; --accent-ink:#0b1622; --tint:#1b2c42;
+      --ok:#72cfa0; --warn:#e6b257; --bad:#f2878f; --chip:#1f2b3b; --focus:#9cc4f5;
+      --t-fact:#86b6ef; --t-lesson:#b99af0; --t-fix:#f2878f; --t-procedure:#72cfa0; --t-preference:#e6b257; --t-note:#6b7a8c;
+    }
+  }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { font: 14px/1.5 var(--sans); margin: 0; background: var(--bg); color: var(--ink); }
+  a { color: var(--accent); }
+  code { overflow-wrap: anywhere; }
+
+  /* header: brand, tabs, search, actions; tabs scroll sideways on narrow screens */
   header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
-  .bar { max-width: 1100px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  h1 { font-size: 16px; margin: 0 8px 0 0; }
-  h1 span { color: var(--accent); }
-  nav { display: flex; gap: 2px; flex-wrap: wrap; }
-  nav button { border: 0; background: none; padding: 7px 12px; border-radius: 6px; color: var(--mute); font-weight: 500; }
-  nav button[aria-selected="true"] { background: var(--chip); color: var(--ink); }
-  .badge { background: var(--accent); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
-  input, select, button, textarea { font: inherit; color: inherit; padding: 6px 9px; border: 1px solid var(--line);
-          border-radius: 6px; background: var(--card); }
+  .bar { max-width: 1180px; margin: 0 auto; padding: 10px 20px; display: grid; gap: 8px 14px; align-items: center;
+         grid-template-columns: auto 1fr auto auto; grid-template-areas: "brand nav theme add" "search search search search"; }
+  h1 { grid-area: brand; font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
+  h1 span { color: var(--accent); font-weight: 400; font-family: var(--serif); font-style: italic; }
+  nav { grid-area: nav; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { border: 0; background: none; padding: 8px 12px; border-radius: 6px; color: var(--mute); font-weight: 500; white-space: nowrap; }
+  nav button:hover { color: var(--ink); }
+  nav button[aria-selected="true"] { color: var(--ink); background: var(--tint); box-shadow: inset 0 -2px 0 var(--accent); }
+  #theme { grid-area: theme; }
+  #addbtn { grid-area: add; white-space: nowrap; }
+  #search { grid-area: search; width: 100%; }
+  .badge { background: var(--accent); color: var(--accent-ink); border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 5px; font-variant-numeric: tabular-nums; }
+
+  input, select, button, textarea { font: inherit; color: inherit; padding: 7px 10px; border: 1px solid var(--line);
+          border-radius: 6px; background: var(--card); min-height: 34px; }
+  input::placeholder, textarea::placeholder { color: var(--mute); opacity: .8; }
   button { cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:hover { border-color: var(--mute); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
   button.ghost { background: none; }
   button.ok { color: var(--ok); } button.bad { color: var(--bad); }
-  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  #search { flex: 1; min-width: 180px; }
-  main { max-width: 1100px; margin: 0 auto; padding: 14px 16px 60px; }
-  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 72px; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
   .grow { flex: 1; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
-  .card.sel { outline: 2px solid var(--focus); }
-  .card.pending { border-left: 4px solid var(--warn); }
-  .card.rejected { opacity: .65; }
+  h2, h3 { letter-spacing: -.005em; }
+
+  /* memory cards: index cards with a coloured type tab on the left edge */
+  .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+          padding: 14px 16px 12px 20px; margin: 10px 0; }
+  .card::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 5px;
+                  border-radius: var(--r) 0 0 var(--r); background: var(--tab, var(--t-note)); }
+  .card[data-type="fact"] { --tab: var(--t-fact); } .card[data-type="lesson"] { --tab: var(--t-lesson); }
+  .card[data-type="fix"] { --tab: var(--t-fix); } .card[data-type="procedure"] { --tab: var(--t-procedure); }
+  .card[data-type="preference"] { --tab: var(--t-preference); }
+  .card.proj { padding-left: 16px; } .card.proj::before { display: none; }
+  .card.sel { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .card.pending { border-style: dashed; }
+  .card.rejected { opacity: .6; }
   .top { display: flex; gap: 10px; align-items: flex-start; }
-  .top input[type=checkbox] { margin-top: 4px; }
-  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--mute); margin-bottom: 4px; }
-  .chip { background: var(--chip); border-radius: 5px; padding: 0 6px; }
-  .chip.why { background: var(--warn); color: #fff; }
-  .body { white-space: pre-wrap; word-break: break-word; }
-  .stats { font-size: 12px; color: var(--mute); margin-top: 6px; }
-  .acts { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .acts select, .acts input { padding: 4px 6px; font-size: 13px; }
-  .sim { margin-top: 8px; border: 1px dashed var(--warn); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
-  .sim div { display: flex; gap: 8px; align-items: baseline; margin: 3px 0; }
-  .sim span { flex: 1; }
-  textarea { width: 100%; min-height: 90px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+  .top input[type=checkbox] { margin-top: 5px; min-height: 0; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--mute); margin-bottom: 6px; }
+  .chip { background: var(--chip); border-radius: 4px; padding: 1px 7px; }
+  .chip.why { background: none; color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+  .body { white-space: pre-wrap; word-break: break-word; font-family: var(--serif); font-size: 15.5px; line-height: 1.6; max-width: 78ch; }
+  .stats { font-size: 12px; color: var(--mute); margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .acts { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .acts select, .acts input { padding: 4px 7px; font-size: 13px; }
+  .sim { margin-top: 10px; border-left: 3px solid var(--warn); background: var(--sunk); border-radius: 0 6px 6px 0; padding: 7px 12px; font-size: 13px; }
+  .sim div { display: flex; gap: 8px; align-items: baseline; margin: 3px 0; flex-wrap: wrap; }
+  .sim span { flex: 1; min-width: 12em; }
+  .sim.clash { border-left-color: var(--bad); }
+  .sim.clash strong { color: var(--bad); }
+  textarea { width: 100%; min-height: 90px; line-height: 1.5; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
   .proj h3 { margin: 0 0 2px; font-size: 15px; }
   .path { font-size: 12px; color: var(--mute); word-break: break-all; }
   .proj details { margin-top: 6px; font-size: 13px; white-space: pre-wrap; }
   ul.tasks { list-style: none; padding: 0; margin: 6px 0 0; }
-  ul.tasks li { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  ul.tasks li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
   ul.tasks li span { flex: 1; }
-  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
-  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+
+  /* tables */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  th { font-size: 12px; font-weight: 600; color: var(--mute); background: var(--sunk); border-bottom: 1px solid var(--line); }
+  td, th { padding: 8px 12px; vertical-align: top; }
+  td { border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
   td:first-child, td:nth-child(2) { white-space: nowrap; }
   .lv-ok { color: var(--ok); } .lv-warn { color: var(--warn); } .lv-fail { color: var(--bad); font-weight: 600; } .lv-info { color: var(--mute); }
-  .empty { color: var(--mute); padding: 30px 0; text-align: center; }
-  .help { font-size: 12px; color: var(--mute); margin: 0 0 10px; }
-  .settings { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: start; }
-  @media (max-width: 700px) { .settings { grid-template-columns: 1fr; } }
-  .cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 70px; }
+  .empty { color: var(--mute); padding: 40px 0; text-align: center; }
+  .help { font-size: 12.5px; color: var(--mute); margin: 0 0 12px; max-width: 80ch; }
+
+  /* settings */
+  .settings { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 118px; }
   .cats button { text-align: left; border: 0; background: none; color: var(--mute); }
-  .cats button[aria-current="true"] { background: var(--chip); color: var(--ink); font-weight: 600; }
-  .field { display: grid; grid-template-columns: 1fr 220px; gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  @media (max-width: 700px) { .field { grid-template-columns: 1fr; } }
+  .cats button[aria-current="true"] { background: var(--tint); color: var(--ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+  .field { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 6px 18px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .field label { font-weight: 600; }
-  .field .hint { font-size: 12px; color: var(--mute); grid-column: 1; }
+  .field .hint { font-size: 12.5px; color: var(--mute); grid-column: 1; }
   .field .ctl { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-  @media (max-width: 700px) { .field .ctl { grid-row: auto; grid-column: 1; } }
-  .field .ctl small { color: var(--mute); font-size: 11px; }
+  .field .ctl small { color: var(--mute); font-size: 11.5px; }
   .field.dirty label::after { content: " •"; color: var(--accent); }
   .field.bad input { border-color: var(--bad); }
-  .switch { width: 18px; height: 18px; }
-  .savebar { position: sticky; bottom: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  .field.flash { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+  .switch { width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+  .savebar { position: sticky; bottom: 12px; background: var(--card); border: 1px solid var(--accent); border-radius: var(--r);
              padding: 10px 14px; margin-top: 14px; display: flex; gap: 8px; align-items: center; }
-  .store { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; background: var(--card); }
+  .store { border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; margin-bottom: 14px; background: var(--card); }
   .store h3 { margin: 0 0 6px; font-size: 14px; }
-  .pick { display: grid; grid-template-columns: 200px 1fr; gap: 12px; min-height: 300px; }
-  .pick .drv button, .pick .dirs button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; }
+  .pick { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; min-height: 300px; }
+  .pick .drv button, .pick .dirs button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; }
   .pick .drv button:hover, .pick .dirs button:hover { background: var(--chip); }
   .pick .dirs { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
   .probs { font-size: 13px; margin: 6px 0; } .probs .p { color: var(--bad); } .probs .w { color: var(--warn); }
   #pickdlg { width: min(760px, 94vw); }
-  .warnbox { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
-  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
-           padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+  pre.prompt { white-space: pre-wrap; font-size: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; max-height: 260px; overflow: auto; }
+  .warnbox { border-left: 3px solid var(--warn); background: var(--sunk); border-radius: 0 6px 6px 0; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
+
+  /* stats */
+  .seg { display: inline-flex; gap: 2px; background: var(--chip); padding: 3px; border-radius: 8px; }
+  .seg button { border: 0; background: none; color: var(--mute); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin: 8px 0 16px;
+          background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .kpi { padding: 12px 14px; box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
+  .kpi b { display: block; font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .kpi small { color: var(--mute); font-size: 12px; }
+  .sugg { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.st th, table.st td { padding: 8px 12px; }
+  table.st th { text-align: left; white-space: nowrap; }
+  table.st .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .st3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
+  .rate { display: inline-block; height: 6px; background: var(--accent); border-radius: 3px; vertical-align: middle; }
+  .digest { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
+
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
   #toast.show { opacity: 1; }
-  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); width: min(560px, 92vw); }
-  dialog::backdrop { background: rgba(0,0,0,.35); }
-  dialog label { display: block; margin: 8px 0 3px; font-size: 13px; color: var(--mute); }
-  dialog .row { display: flex; gap: 8px; } dialog .row > * { flex: 1; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); width: min(560px, 94vw); padding: 18px 20px; }
+  dialog::backdrop { background: rgba(8, 14, 22, .45); }
+  dialog label { display: block; margin: 10px 0 4px; font-size: 13px; color: var(--mute); }
+  dialog .row { display: flex; gap: 10px; } dialog .row > * { flex: 1; min-width: 0; }
   dialog select, dialog input { width: 100%; }
   kbd { background: var(--chip); border-radius: 4px; padding: 0 5px; font-size: 12px; }
   .sr { position: absolute; left: -9999px; }
+
+  /* tablet */
+  @media (max-width: 900px) {
+    .bar { grid-template-columns: 1fr auto auto; grid-template-areas: "brand theme add" "nav nav nav" "search search search"; padding: 8px 14px; }
+    main { padding: 14px 14px 72px; }
+    .settings { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .cats { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+    .cats button { white-space: nowrap; }
+    .cats button[aria-current="true"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  }
+  /* phone */
+  @media (max-width: 640px) {
+    body { font-size: 15px; }
+    .field { grid-template-columns: minmax(0, 1fr); }
+    .field .ctl { grid-row: auto; grid-column: 1; }
+    .pick { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .st3 table { display: table; }
+    .sugg { flex-direction: column; align-items: stretch; }
+    .card { padding: 12px 12px 10px 16px; }
+    .body { font-size: 16px; }
+    dialog .row { flex-direction: column; gap: 0; }
+    #addbtn .long { display: none; }
+  }
+  @media (pointer: coarse) {
+    input, select, button { min-height: 40px; }
+    .switch, .top input[type=checkbox] { width: 22px; height: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 </style>
 </head>
 <body>
@@ -109,12 +216,14 @@
       <button role="tab" data-tab="all">Memories</button>
       <button role="tab" data-tab="projects">Projects</button>
       <button role="tab" data-tab="tasks">Tasks</button>
+      <button role="tab" data-tab="stats">Stats</button>
       <button role="tab" data-tab="health">Health</button>
       <button role="tab" data-tab="settings">Settings</button>
     </nav>
     <label class="sr" for="search">Search memories</label>
     <input id="search" type="search" placeholder="Search memories (words, or meaning with fastembed)…   /">
-    <button class="primary" id="addbtn">+ Add memory</button>
+    <button class="ghost" id="theme" type="button" aria-label="Theme: follow the system">Auto</button>
+    <button class="primary" id="addbtn"><span aria-hidden="true">+</span> Add<span class="long"> memory</span></button>
   </div>
 </header>
 <main id="main" aria-live="polite"></main>
@@ -202,21 +311,32 @@ function card(m, i) {
     m.importance >= 0.7 && el("span", { className: "chip", textContent: "important" }),
     m.expires && el("span", { className: "chip", textContent: "until " + m.expires }),
     ...m.reasons.map(r => el("span", { className: "chip why", textContent: "back in review: " + r })),
+    ...m.tags.filter(t => t.startsWith("src:")).map(t => el("span", { className: "chip", title: "Goes back to review if this file changes what the memory names", textContent: "about " + t.slice(4) })),
+    m.tags.includes("in:claude_md") && el("span", { className: "chip", textContent: "in CLAUDE.md" }),
     el("span", { textContent: "#" + m.id.slice(-6) + " · " + when(m.created) + " · by " + (m.created_by || "?") }));
   const body = el("div", { className: "body", textContent: m.body });
-  const c = el("article", { className: "card " + m.status + (i === S.focus ? " sel" : "") },
+  const c = el("article", { className: "card " + m.status + (i === S.focus ? " sel" : ""), dataType: m.type },
     el("div", { className: "top" }, box, el("div", { style: "flex:1;min-width:0" }, meta, body)));
   c.onclick = e => { if (!e.target.closest("button,input,select,textarea,summary")) { S.focus = i; markFocus(); } };
   const mem = TYPES.includes(m.type);  // brief, handoff, plan, task: notes, not reviewable memories
   if (mem && (m.shown || m.status === "approved"))
     c.append(el("div", { className: "stats", textContent:
       `recalled ${m.shown}× · used ${m.used}× · useful ${m.useful} · wrong ${m.wrong} · last used ${when(m.last_used)}` }));
-  if (m.similar && m.similar.length) {
+  const clashIds = new Set((m.contradicts || []).map(x => x.id));
+  m.similar = (m.similar || []).filter(x => !clashIds.has(x.id));  // shown once, as a contradiction
+  if (m.similar.length) {
     const sim = el("div", { className: "sim" }, el("strong", { textContent: "Similar approved memory: if they disagree, keep one." }));
     for (const s of m.similar) sim.append(el("div", {},
       el("span", { textContent: `#${s.id.slice(-6)} (${Math.round(s.score * 100)}% alike): ${s.body}` }),
       el("button", { className: "bad", textContent: "Send old one to review", onclick: () => act(s.id, { action: "pending" }, "Old one moved to review") })));
     c.append(sim);
+  }
+  if (m.contradicts && m.contradicts.length) {
+    const cl = el("div", { className: "sim clash" }, el("strong", { textContent: "May contradict an approved memory: keep the right one." }));
+    for (const s of m.contradicts) cl.append(el("div", {},
+      el("span", { textContent: `#${s.id.slice(-6)} (${s.why}): ${s.body}` }),
+      el("button", { className: "bad", textContent: "Send old one to review", onclick: () => act(s.id, { action: "pending" }, "Old one moved to review") })));
+    c.append(cl);
   }
   const acts = el("div", { className: "acts" });
   if (!mem) {
@@ -302,9 +422,30 @@ function renderList() {
         el("kbd", { textContent: "c" }), " approve + CLAUDE.md · ", el("kbd", { textContent: "r" }), " reject · ",
         el("kbd", { textContent: "e" }), " edit · ", el("kbd", { textContent: "x" }), " select · ", el("kbd", { textContent: "/" }), " search")
     : el("p", { className: "help", textContent: `${d.counts.approved || 0} approved · ${d.counts.pending || 0} pending · ${d.counts.rejected || 0} rejected · showing ${d.memories.length}` });
-  $("main").replaceChildren(head, filters(), ...(d.memories.length ? d.memories.map(card)
+  const extra = el("div", {});
+  if (S.tab === "review") reviewExtras(extra);
+  $("main").replaceChildren(head, extra, filters(), ...(d.memories.length ? d.memories.map(card)
     : [el("p", { className: "empty", textContent: S.tab === "review" ? "Nothing to review." : "No memories match." })]));
   renderBulk();
+}
+async function reviewExtras(box) {
+  let d;
+  try { d = await api("/api/insights"); } catch (e) { return; }
+  const g = d.digest, pct = g.use_rate == null ? "not enough data yet" : Math.round(g.use_rate * 100) + "%";
+  box.append(el("div", { className: "digest" }, el("strong", { textContent: "This week:" }),
+    el("span", { className: "chip", textContent: g.new + " new" }), el("span", { className: "chip" + (g.stale ? " why" : ""), textContent: g.stale + " back in review" }),
+    el("span", { className: "chip" + (g.contradictions ? " why" : ""), textContent: g.contradictions + " possible contradictions" }),
+    el("span", { className: "chip", textContent: g.proven + " ready for CLAUDE.md" }),
+    el("span", { className: "help", textContent: "Shown memories used: " + pct })));
+  if (d.promote.length) {
+    const sec = el("div", { className: "store" }, el("h3", { textContent: "Proven: ready for CLAUDE.md" }),
+      el("p", { className: "help", textContent: "Used many times, never marked wrong. Promote adds it to CLAUDE.md (loaded in every session) and takes it out of recall, so it isn't repeated." }));
+    for (const p of d.promote) sec.append(el("div", { className: "acts", style: "align-items:center" },
+      el("span", { className: "grow", textContent: `#${p.id.slice(-6)} · used ${p.uses}× · ${p.body}` }),
+      el("button", { className: "ok", textContent: "Promote", onclick: () => act(p.id, { action: "promote" }, "Added to CLAUDE.md") }),
+      el("button", { className: "ghost", textContent: "Not now", onclick: () => act(p.id, { action: "promote_no" }, "Won't ask again") })));
+    box.append(sec);
+  }
 }
 function markFocus() {
   const cards = document.querySelectorAll(".card");
@@ -354,7 +495,7 @@ async function renderTasks() {
 // ---------- settings ----------
 async function renderSettings() {
   const d = await api("/api/settings");
-  const cats = [...new Set(d.settings.map(x => x.category))];
+  const cats = [...new Set(d.settings.map(x => x.category)), "Danger zone"];
   S.cat = cats.includes(S.cat) ? S.cat : cats[0];
   const edits = new Map();  // "section.key" -> new value
   const fmt = v => Array.isArray(v) ? (v.join(", ") || "none") : v === "" ? "empty" : String(v);
@@ -376,7 +517,21 @@ async function renderSettings() {
     let input;
     const read = () => x.kind === "bool" ? input.checked : x.kind === "list" ? input.value.split("\n").map(t => t.trim()).filter(Boolean)
       : (x.kind === "int" || x.kind === "float") ? (input.value === "" ? NaN : +input.value) : input.value.trim();
-    if (x.kind === "bool") input = el("input", { type: "checkbox", id, className: "switch", checked: x.value });
+    let preview = null;
+    if (x.kind === "choice") {
+      input = el("select", { id }, ...x.limits.map(o => el("option", { value: o, textContent: o, selected: o === x.value })));
+      const pv = (d.previews || {})[sk];
+      if (pv) {
+        preview = el("pre", { className: "prompt", ariaLabel: "Rules for this level (read-only)" });
+        const showPv = () => {
+          preview.textContent = pv[input.value] || "Your own rules, typed in the box below, are used.";
+          const own = document.getElementById("set-lessons-custom_prompt");  // only shown for the custom level
+          if (sk === "lessons.strictness" && own) own.closest(".field").hidden = input.value !== "custom";
+        };
+        input.addEventListener("change", showPv); showPv();
+      }
+    } else if (x.kind === "text") input = el("textarea", { id, value: x.value, rows: 8, placeholder: "Your rules for picking lessons, e.g. Only save facts about this repo's build and deploy. Empty = balanced.", style: "font-family:ui-monospace,monospace;font-size:12px;width:100%;min-width:min(560px,80vw)" });
+    else if (x.kind === "bool") input = el("input", { type: "checkbox", id, className: "switch", checked: x.value });
     else if (x.kind === "list") input = el("textarea", { id, value: x.value.join("\n"), rows: 3, style: "min-height:60px" });
     else if (x.kind === "int" || x.kind === "float")
       input = el("input", { id, type: "number", value: x.value, step: x.kind === "int" ? 1 : 0.01,
@@ -397,8 +552,9 @@ async function renderSettings() {
     input.oninput = input.onchange = onchange;
     row.append(el("label", { htmlFor: id, textContent: x.label }),
       el("div", { className: "ctl" }, input,
-        el("small", { textContent: "default: " + fmt(x.default) + (x.limits ? ` · ${x.limits[0]}–${x.limits[1]}` : "") }), reset),
-      el("div", { className: "hint", textContent: x.help }));
+        el("small", { textContent: "default: " + fmt(x.default) + (x.limits && (x.kind === "int" || x.kind === "float") ? ` · ${x.limits[0]}–${x.limits[1]}` : "") }), reset),
+      el("div", { className: "hint", textContent: x.help }, preview || ""));
+    if (x.kind === "text" || preview) row.style.gridTemplateColumns = "1fr";
     return row;
   }
   const panel = el("div", {});
@@ -407,17 +563,52 @@ async function renderSettings() {
     nav.replaceChildren(...cats.map(c => el("button", { textContent: c, ariaCurrent: String(c === S.cat), onclick: () => {
       if (edits.size && !confirm("Discard " + edits.size + " unsaved change(s)?")) return;
       S.cat = c; edits.clear(); updateBar(); draw(); } })));
+    if (S.cat === "Danger zone") return panel.replaceChildren(el("h2", { textContent: S.cat, style: "font-size:16px;margin:0 0 4px" }), dangerPanel());
     panel.replaceChildren(...[el("h2", { textContent: S.cat, style: "font-size:16px;margin:0 0 4px" }),
       S.cat === "Sync & backup" ? storagePanel() : null,
       S.cat === "Advanced" ? el("div", { className: "warnbox", textContent: "Fine-tuning. The defaults work for most people; change these only if you know why." }) : null,
       ...d.settings.filter(x => x.category === S.cat).map(field),
       S.cat === "Advanced" ? el("p", { className: "help", style: "margin-top:12px",
         textContent: `Daemon port: ${d.port}. To change it, edit [daemon] port in config.toml and run the installer again (Claude's MCP setting must match). Agent profiles ([profiles.NAME]) and recall shares are config.toml only.` }) : null].filter(Boolean));
+    panel.querySelectorAll("select").forEach(x => x.dispatchEvent(new Event("change")));  // show/hide the custom rules box
   };
   draw(); updateBar();
   $("main").replaceChildren(el("p", { className: "help" }, "Saved to ", el("code", { textContent: d.file }),
       " and applied at once; your comments in the file are kept. A dot (•) marks unsaved changes."),
     el("div", { className: "settings" }, nav, el("div", {}, panel, bar)));
+  if (S.jump) {
+    const f = document.getElementById(S.jump); S.jump = null;
+    if (f) { const row = f.closest(".field"); row.classList.add("flash"); row.scrollIntoView({ block: "center" }); f.focus(); setTimeout(() => row.classList.remove("flash"), 2500); }
+  }
+}
+
+// ---------- danger zone: delete all memories / reset ----------
+function dangerPanel() {
+  const card = (title, what, keeps, everything) => {
+    const word = el("input", { placeholder: "type DELETE", ariaLabel: title + ": type DELETE to confirm", style: "width:140px" });
+    const bk = el("input", { type: "checkbox", checked: true, id: "bk-" + everything });
+    const go = el("button", { className: "danger", textContent: title, disabled: true });
+    word.oninput = () => { go.disabled = word.value !== "DELETE"; };
+    go.onclick = async () => {
+      if (!bk.checked && !confirm("No backup: this cannot be undone. Continue?")) return;
+      go.disabled = true;
+      try {
+        const r = await api("/api/reset", { confirm: "DELETE", everything, backup: bk.checked });
+        toast(r.backup ? "Done. Backup: " + r.backup : "Done.");
+        S.cat = null; renderSettings();
+      } catch (e) { toast(e.message, true); go.disabled = false; }
+    };
+    return el("div", { className: "store", style: "border-color:var(--bad)" }, el("h3", { textContent: title }),
+      el("p", { textContent: what }), el("p", { className: "help", textContent: keeps }),
+      el("label", { className: "help", style: "display:flex;gap:6px;align-items:center;margin:8px 0" }, bk, "Save a backup zip first (you can bring everything back with claudebrain import)"),
+      el("div", { className: "acts" }, word, go));
+  };
+  return el("div", {},
+    el("div", { className: "warnbox", textContent: "These delete data on this machine. Sync is turned off afterwards, so the sync folder and your other machines keep their copy, and nothing is pulled back until you turn sync on again." }),
+    card("Delete all memories", "Removes every memory (pending and approved), briefs, handoffs, plans, tasks, session history, usage stats and the search cache.",
+      "Keeps: your settings, backups, logs, undo copies, and the install.", false),
+    card("Reset ClaudeBrain", "Everything above, plus all settings back to defaults, the project list, and undo copies. Like a fresh install.",
+      "Keeps: the install, the port Claude is set up with, backups and logs. The old config.toml is kept next to the new one.", true));
 }
 
 // ---------- storage: sync folder + backup folder ----------
@@ -518,12 +709,110 @@ async function renderHealth() {
       el("button", { textContent: "Check memories for review now", onclick: run("/api/sweep", r => {
         const n = Object.values(r.moved).reduce((a, b) => a + b, 0); return n ? n + " moved to review" : "Nothing to move"; }) }),
       el("button", { className: "ghost", textContent: "Refresh", onclick: renderHealth })),
+    el("p", { className: "help" }, "Usage and effectiveness numbers are on the ", el("a", { href: "#", textContent: "Stats tab", onclick: e => { e.preventDefault(); show("stats"); } }), "."),
+    el("h3", { textContent: "Setup checks", style: "font-size:15px;margin:18px 0 6px" }),
     el("table", {}, el("tbody", {}, ...d.checks.map(c => el("tr", {},
       el("td", { className: "lv-" + c.level, textContent: icon[c.level] + " " + c.level }),
       el("td", { textContent: c.name }), el("td", { textContent: c.detail }))))),
     el("h3", { textContent: "Backups", style: "font-size:15px;margin:18px 0 6px" }),
     el("p", { className: "help", textContent: d.backups.length ? d.backups.join(" · ")
       : "None yet. The daemon writes one every week ([backup] in config.toml)." }));
+}
+
+// ---------- stats: overview (summary + suggestions) and advanced (details) ----------
+async function renderStats() {
+  const [x, cfg] = await Promise.all([api("/api/insights"), api("/api/settings")]);
+  const set = {}; for (const v of cfg.settings) set[v.section + "." + v.key] = v;
+  const val = k => set[k] && set[k].value;
+  const go = k => () => { S.cat = set[k].category; S.jump = "set-" + k.replace(".", "-"); show("settings"); };
+  const change = k => set[k] ? el("button", { textContent: "Change: " + set[k].label, onclick: go(k) }) : "";
+  const e = x.effectiveness, st = x.stats, on = e.arms.on, off = e.arms.off, t = st.totals;
+  const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+  const per = (a, b) => b ? (a / b).toFixed(2) : "–";
+  const kpi = (v, label) => el("div", { className: "kpi" }, el("b", { textContent: v }), el("small", { textContent: label }));
+  const h = (txt) => el("h3", { textContent: txt, style: "font-size:15px;margin:18px 0 6px" });
+  // numbers (and the use-rate bar) right-aligned; a column is numeric when its first row is
+  const isNum = c => typeof c === "number" || (c instanceof Node && c.classList.contains("num"));
+  const table = (heads, rows) => {
+    if (!rows.length) return el("p", { className: "help", textContent: "Nothing yet." });
+    const num = rows[0].map(isNum);
+    return el("table", { className: "st" }, el("thead", {}, el("tr", {}, ...heads.map((c, i) => el("th", { textContent: c, className: num[i] ? "n" : "" })))),
+      el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((c, i) => el("td", { className: num[i] ? "n" : "" }, c instanceof Node ? c : String(c)))))));
+  };
+  const C = st.counts;
+
+  // suggestions: what the numbers say, and the setting that changes it
+  const tips = [];
+  const tip = (text, k) => tips.push([text, k]);
+  if (e.use_rate == null) tip(`Not enough data yet: ${e.shown} memories shown, 20 needed before suggestions on block size.`, null);
+  else if (e.use_rate < 0.2) {
+    if (val("recall.mode") === "full") tip(`Only ${pct(e.use_rate)} of shown memories get used. Core mode starts smaller and lets Claude fetch the rest.`, "recall.mode");
+    else if (!val("adapt.enabled")) tip(`Only ${pct(e.use_rate)} used. Turn on adapting so unused memories leave the start block.`, "adapt.enabled");
+    else tip(`Only ${pct(e.use_rate)} used. A smaller core block may be enough.`, "recall.core_tokens");
+  } else if (e.use_rate > 0.6 && val("recall.mode") === "core") tip(`${pct(e.use_rate)} of shown memories get used, so the block is well targeted and may be too small. Try a bigger core block.`, "recall.core_tokens");
+  if (e.never_used.length >= 5) tip(`${e.never_used.length} memories are shown often but never used. A lower limit removes them from the start block sooner.`, "adapt.demote_after_shown");
+  if ((C.status.pending || 0) > 20) tip(`${C.status.pending} memories wait for review. A stricter lesson level proposes fewer, sharper ones.`, "lessons.strictness");
+  if (st.most_wrong.length >= 3) tip(`${st.most_wrong.length} memories were marked wrong. Contradiction checks and file tracking catch these earlier.`, val("review.check_contradictions") ? "review.track_sources" : "review.check_contradictions");
+  if (!val("measure.ab_enabled") && !off.sessions && t.sessions >= 20) tip("You have enough sessions to measure whether memory helps: turn on the with/without comparison.", "measure.ab_enabled");
+  if (off.sessions >= 5 && on.sessions >= 5) {
+    if (off.errors + off.corrections < on.errors + on.corrections) tip(`Sessions without memory had fewer errors and corrections (${(off.errors + off.corrections).toFixed(2)} vs ${(on.errors + on.corrections).toFixed(2)}). Memory may be adding noise: try a stricter lesson level.`, "lessons.strictness");
+    else tip(`Memory helps: ${(on.errors + on.corrections).toFixed(2)} errors+corrections per session with memory vs ${(off.errors + off.corrections).toFixed(2)} without. You can turn the comparison off.`, "measure.ab_enabled");
+  }
+  if (x.promote.length) tips.push([`${x.promote.length} proven memories are ready for CLAUDE.md (Review tab).`, "review"]);
+  if (!val("jit.enabled")) tip("Just-in-time rules are off: rules about a file only arrive in the start block.", "jit.enabled");
+
+  const overview = () => [
+    el("div", { className: "kpis" },
+      kpi(pct(e.use_rate), e.use_rate == null ? `used (needs 20 shown; ${e.shown} so far)` : "of shown memories used"),
+      kpi(t.sessions, `sessions, last ${e.days} days`), kpi(Math.round(on.tokens), "avg tokens at start"),
+      kpi(x.budget, "block size now (" + x.mode + ")"), kpi(C.status.approved || 0, "approved memories"),
+      kpi(C.status.pending || 0, "waiting for review"), kpi(per(t.errors, t.sessions), "errors / session"),
+      kpi(per(t.corrections, t.sessions), "corrections / session")),
+    off.sessions ? el("p", { className: "help", textContent: `With memory: ${(on.errors + on.corrections).toFixed(2)} errors+corrections per session (${on.sessions} sessions). Without: ${(off.errors + off.corrections).toFixed(2)} (${off.sessions} sessions).` }) : "",
+    h("Suggestions"),
+    tips.length ? el("div", {}, ...tips.map(([text, k]) => el("div", { className: "sugg" }, el("span", { className: "grow", textContent: text }),
+      k === "review" ? el("button", { textContent: "Open Review", onclick: () => show("review") }) : k ? change(k) : "")))
+      : el("p", { className: "help", textContent: "Nothing to change: the numbers look healthy." })];
+
+  const daily = Object.entries(st.daily).reverse();
+  const advanced = () => [
+    h("Per day (last " + e.days + " days)"),
+    table(["day", "sessions", "tokens at start", "shown", "used", "use rate", "errors", "corrections", "wrong"],
+      daily.map(([d, r]) => [d, r.sessions, r.tokens, r.shown, r.used,
+        r.shown ? el("span", { className: "num" }, el("span", { className: "rate", style: `width:${Math.round(60 * r.used / r.shown)}px` }), " " + pct(r.used / r.shown)) : el("span", { className: "num", textContent: "–" }),
+        r.errors, r.corrections, r.wrong])),
+    h("With vs without memory (averages per session)"),
+    table(["", "sessions", "tokens", "shown", "used", "errors", "corrections", "wrong", "prompts"],
+      [["with memory", on], ["without memory", off]].map(([n, a]) => [n, a.sessions, a.tokens, a.shown, a.used, a.errors, a.corrections, a.wrong, a.prompts])),
+    off.sessions ? "" : el("p", { className: "help" }, "No sessions without memory yet. ", change("measure.ab_enabled")),
+    h("Memories"),
+    el("div", { className: "st3" }, table(["by status", "count"], Object.entries(C.status)),
+      table(["by type", "count"], Object.entries(C.type)), table(["by scope", "count"], Object.entries(C.scope))),
+    el("p", { className: "help", textContent: `${st.demoted} approved memories are out of the start block for being unused (still found by recall). ${st.unseen} approved memories were never shown.` }),
+    h("Most used"),
+    table(["id", "type", "used", "useful", "shown", "memory"], st.top_used.map(m => ["#" + m.id.slice(-6), m.type, m.used, m.useful, m.shown, m.body])),
+    h("Marked wrong"),
+    table(["id", "type", "wrong", "shown", "memory"], st.most_wrong.map(m => ["#" + m.id.slice(-6), m.type, m.wrong, m.shown, m.body])),
+    h("Ready for CLAUDE.md"),
+    table(["id", "uses", "memory"], x.promote.map(m => ["#" + m.id.slice(-6), m.uses, m.body.slice(0, 200)])),
+    h("Shown often, never used"),
+    table(["id", "shown", "memory", ""], e.never_used.map(n => ["#" + n.id.slice(-6), n.shown, n.body.slice(0, 160),
+      el("button", { textContent: "Send to review", onclick: async () => { try { await api("/api/review", { id: n.id, action: "pending" }); toast("Moved to review"); renderStats(); refreshBadge(); } catch (er) { toast(er.message, true); } } })])),
+    h("Recent sessions"),
+    table(["when", "memory", "tokens", "shown", "used", "errors", "corrections", "wrong", "prompts"],
+      st.recent.map(r => [new Date(r.t * 1000).toLocaleString(), r.arm === "on" ? "with" : "without", r.tokens, r.shown, r.used, r.errors, r.corrections, r.wrong, r.prompts])),
+    h("Settings that shape these numbers"),
+    table(["setting", "now", ""], ["recall.mode", "recall.core_tokens", "recall.compact", "adapt.enabled", "adapt.demote_after_shown", "adapt.target_use_rate",
+      "adapt.min_tokens", "measure.ab_enabled", "measure.ab_off", "measure.ab_of", "lessons.strictness", "jit.enabled", "promote.after_uses"]
+      .filter(k => set[k]).map(k => [set[k].label, String(set[k].value), el("button", { className: "ghost", textContent: "Change", onclick: go(k) })]))];
+
+  S.statsView = S.statsView || "overview";
+  const seg = el("div", { className: "seg", role: "group", ariaLabel: "Stats view" },
+    ...[["overview", "Overview"], ["advanced", "Advanced"]].map(([v, n]) => el("button", { textContent: n, ariaPressed: String(S.statsView === v),
+      onclick: () => { S.statsView = v; renderStats(); } })));
+  $("main").replaceChildren(el("div", { className: "filters" }, seg, el("span", { className: "grow" }),
+      el("button", { className: "ghost", textContent: "Refresh", onclick: renderStats })),
+    ...(S.statsView === "overview" ? overview() : advanced()));
 }
 
 // ---------- loading, tabs, keys ----------
@@ -545,10 +834,12 @@ function render() { if (S.tab === "review" || S.tab === "all") renderList(); }
 async function show(tab) {
   S.tab = tab; S.sel.clear(); S.focus = 0;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  document.querySelector(`nav button[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
   $("search").hidden = !(tab === "review" || tab === "all");
   try {
     if (tab === "projects") { refreshBadge(); await renderProjects(); }
     else if (tab === "tasks") { refreshBadge(); await renderTasks(); }
+    else if (tab === "stats") { refreshBadge(); await renderStats(); }
     else if (tab === "health") { refreshBadge(); await renderHealth(); }
     else if (tab === "settings") { refreshBadge(); await renderSettings(); }
     else await load();
@@ -570,6 +861,19 @@ document.addEventListener("keydown", e => {
   else if (e.key === "e") { e.preventDefault(); click("Edit"); }
   else if (e.key === "x") { S.sel.has(m.id) ? S.sel.delete(m.id) : S.sel.add(m.id); cards[S.focus].querySelector("input").checked = S.sel.has(m.id); renderBulk(); }
 });
+
+// ---------- theme: auto (system) -> light -> dark ----------
+{
+  const names = { "": "Auto", light: "Light", dark: "Dark" }, said = { "": "follow the system", light: "light", dark: "dark" };
+  const paint = () => { const t = document.documentElement.dataset.theme || ""; $("theme").textContent = names[t]; $("theme").ariaLabel = "Theme: " + said[t] + ". Click to change."; };
+  $("theme").onclick = () => {
+    const next = { "": "light", light: "dark", dark: "" }[document.documentElement.dataset.theme || ""];
+    if (next) document.documentElement.dataset.theme = next; else delete document.documentElement.dataset.theme;
+    try { next ? localStorage.setItem("cb-theme", next) : localStorage.removeItem("cb-theme"); } catch (e) {}
+    paint();
+  };
+  paint();
+}
 
 // ---------- add dialog ----------
 $("addbtn").onclick = async () => {

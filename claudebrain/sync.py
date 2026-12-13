@@ -246,6 +246,8 @@ def _copy(src: Path, dst: Path, expected: str) -> bool:
 
 
 def sync(cfg, dry_run: bool = False) -> dict:
+    if not cfg["sync"].get("enabled", True):
+        return {"status": "off", "error": "sync is off (Settings > Sync & backup > Sync on)"}
     found, problem = targets(cfg)
     if problem:
         return {"status": "folder-missing", "error": problem}
@@ -374,7 +376,8 @@ def use_folder(cfg, path, create: str = "") -> dict:
     fid = _marker_id(p, cfg)
     config.set_value("sync", "folder", str(p))
     config.set_value("sync", "folder_id", fid)
-    cfg["sync"].update(folder=str(p), folder_id=fid)
+    config.set_value("sync", "enabled", True)  # choosing a folder means: sync with it
+    cfg["sync"].update(folder=str(p), folder_id=fid, enabled=True)
     return chk | {"path": str(p), "marker_id": fid}
 
 

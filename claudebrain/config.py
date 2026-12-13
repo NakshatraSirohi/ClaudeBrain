@@ -22,19 +22,32 @@ DEFAULTS = {
         "plan_tokens": 1500,
         "delta_tokens": 1500,      # memories added to a later message (the session block stays fixed)
         "fade_after_days": 30,     # never-used memories leave automatic recall only after this
+        "mode": "core",            # core: a small block at session start, the rest fetched with the recall tool
+        "core_tokens": 3000,
+        "compact": True,           # one line per memory in the block; full text via recall(id=...)
+        "compact_chars": 160,
         "shares": {"profile/local": 0.35, "shared/local": 0.25, "profile/global": 0.20, "shared/global": 0.20},
     },
     # folder "" = auto-detect marked drives; else this exact folder (set it with the page or `claudebrain sync --use`)
-    "sync": {"interval_minutes": 5, "drive_marker": ".claudebrain-root", "drive_dirs": [], "folder": "", "folder_id": ""},
+    "sync": {"enabled": True, "interval_minutes": 5, "drive_marker": ".claudebrain-root", "drive_dirs": [], "folder": "", "folder_id": ""},
     "daemon": {"port": 47812, "idle_timeout_minutes": 30, "notify": True},
-    "lessons": {"idle_seconds": 120, "model": "", "verify": True,
+    "lessons": {"idle_seconds": 120, "model": "", "verify": True, "strictness": "balanced", "custom_prompt": "",
                 "claude_cli": True},  # background jobs ask Claude through the `claude` CLI (your login)
     # meaning search: used only if `fastembed` is installed; otherwise recall stays keyword-only
     "embed": {"enabled": True, "model": "BAAI/bge-small-en-v1.5", "min_similarity": 0.6},
     # merge near-duplicate memories (model call, result pending until you approve)
     "consolidate": {"enabled": True, "every_hours": 24, "similarity": 0.9, "max_pairs": 5},
     # doubtful approved memories go back to review (pending), never deleted
-    "review": {"wrong_limit": 3, "sweep_minutes": 60},
+    "review": {"wrong_limit": 3, "sweep_minutes": 60, "track_sources": True, "check_contradictions": True},
+    # measure: some sessions run without recall, to compare (off by default)
+    "measure": {"ab_enabled": False, "ab_off": 1, "ab_of": 5},
+    # adapt: memories shown often but never used leave the start block; low use shrinks the block
+    "adapt": {"enabled": True, "demote_after_shown": 8, "target_use_rate": 0.2, "min_tokens": 1000},
+    # just-in-time: a rule about a file or command is shown right before a tool call touches it
+    "jit": {"enabled": True, "max_per_call": 2, "skip_in_block": False},
+    # promote: a memory used many times and never wrong is proposed for CLAUDE.md
+    "promote": {"enabled": True, "after_uses": 10, "retire": True},
+    "digest": {"enabled": True, "every_days": 7},
     # dated export zip every N days (0 = off); keep the newest `keep` zips (0 = all); dir "" = ~/.claudebrain/backups
     "backup": {"every_days": 7, "keep": 8, "dir": ""},
 }
@@ -79,6 +92,47 @@ SETTINGS = [
      "New relevant memories added to a later prompt.", (0, 20000)),
     ("Memory & recall", "agents", "per_version", "bool", "One agent per model version",
      "Off: opus, sonnet, haiku each have one memory. On: opus-4-8 and opus-5-5 are separate.", None),
+    ("Memory & recall", "recall", "mode", "choice", "Session start",
+     "core: a small block (rules, handoff, top memories); Claude fetches more with the recall tool when needed. "
+     "full: everything relevant up front (uses more tokens).", ["core", "full"]),
+    ("Memory & recall", "recall", "core_tokens", "int", "Core block size (tokens)",
+     "Used when session start is core.", (500, 20000)),
+    ("Memory & recall", "recall", "compact", "bool", "One line per memory",
+     "Long memories are cut to one line in the block; Claude reads the full text with recall(id).", None),
+    ("Memory & recall", "recall", "compact_chars", "int", "One-line length (characters)", "", (60, 1000)),
+    ("Memory & recall", "jit", "enabled", "bool", "Just-in-time rules",
+     "Right before a tool call touches a file or runs a command a memory is about, show that memory. Never blocks anything.", None),
+    ("Memory & recall", "jit", "max_per_call", "int", "Just-in-time notes per tool call", "", (1, 5)),
+    ("Memory & recall", "jit", "skip_in_block", "bool", "Leave just-in-time rules out of the start block",
+     "Saves tokens: rules about a file or command only appear when it is touched.", None),
+    ("Measure & adapt", "measure", "ab_enabled", "bool", "Compare with and without memory",
+     "Some sessions start with no memory at all, chosen at random; Health compares errors and corrections.", None),
+    ("Measure & adapt", "measure", "ab_off", "int", "Sessions without memory (N)", "N in every M sessions.", (1, 100)),
+    ("Measure & adapt", "measure", "ab_of", "int", "Out of (M)", "", (2, 100)),
+    ("Measure & adapt", "adapt", "enabled", "bool", "Adapt to usage",
+     "Memories shown often but never used leave the start block, and the block shrinks when little of it gets used.", None),
+    ("Measure & adapt", "adapt", "demote_after_shown", "int", "Leave the start block after shown (times, never used)",
+     "Still found by the recall tool and per-prompt updates.", (2, 1000)),
+    ("Measure & adapt", "adapt", "target_use_rate", "float", "Target use rate",
+     "Below this share of shown memories being used (last 30 days), the block shrinks.", (0.01, 1.0)),
+    ("Measure & adapt", "adapt", "min_tokens", "int", "Smallest block (tokens)", "", (200, 20000)),
+    ("Lesson quality", "lessons", "strictness", "choice", "How picky lesson extraction is",
+     "Below: the rules Claude gets for each level (read-only). Pick custom to write your own.",
+     ["relaxed", "balanced", "strict", "very strict", "custom"]),
+    ("Lesson quality", "lessons", "custom_prompt", "text", "Your lesson rules (custom)",
+     "Used when the level above is custom; empty falls back to balanced. Keep the JSON answer format the prompt asks for.", None),
+    ("Lesson quality", "review", "check_contradictions", "bool", "Warn about contradictions",
+     "When a new memory seems to contradict an approved one, say so at once.", None),
+    ("Lesson quality", "review", "track_sources", "bool", "Tie memories to their files",
+     "A memory that names a file or identifier goes back to review when that file is gone or no longer has it.", None),
+    ("Lesson quality", "promote", "enabled", "bool", "Propose CLAUDE.md for proven memories",
+     "A memory used many times and never marked wrong is offered for CLAUDE.md.", None),
+    ("Lesson quality", "promote", "after_uses", "int", "Proven after (uses)", "", (2, 1000)),
+    ("Lesson quality", "promote", "retire", "bool", "Leave recall once in CLAUDE.md",
+     "CLAUDE.md already loads it every session, so recall stops repeating it.", None),
+    ("Notifications & daemon", "digest", "enabled", "bool", "Weekly review digest",
+     "A short summary (new, stale, contradictions, proven) on the Review tab and as a popup.", None),
+    ("Notifications & daemon", "digest", "every_days", "int", "Digest every (days)", "", (1, 60)),
     ("Review & cleanup", "review", "wrong_limit", "int", "Wrong marks before review",
      "After Claude marks a memory wrong this many times, it goes back to your review.", (1, 100)),
     ("Review & cleanup", "recall", "fade_after_days", "int", "Unused memory goes to review after (days)",
@@ -101,6 +155,8 @@ SETTINGS = [
     ("Search", "embed", "min_similarity", "float", "Meaning search strictness",
      "0.5 finds more, 0.8 finds only close matches.", (0.1, 0.99)),
     ("Sync & backup", "sync", "interval_minutes", "int", "Pendrive sync every (minutes)", "", (1, 1440)),
+    ("Sync & backup", "sync", "enabled", "bool", "Sync on",
+     "Off: memory stays on this machine. Turned off by a reset; turning it on pulls memories from the sync folder.", None),
     ("Sync & backup", "sync", "drive_dirs", "list", "Extra places to look (auto mode)",
      "Only when no sync folder is chosen above: more folders to check for a sync marker, one per line.", None),
     ("Sync & backup", "backup", "every_days", "int", "Backup every (days)", "0 turns automatic backups off.", (0, 365)),
@@ -138,6 +194,15 @@ def check_value(kind: str, value, limits):
             raise ValueError("must be a whole number")
         if limits and not limits[0] <= v <= limits[1]:
             raise ValueError(f"must be between {limits[0]} and {limits[1]}")
+        return v
+    if kind == "choice":
+        if value not in (limits or []):
+            raise ValueError("must be one of: " + ", ".join(limits or []))
+        return value
+    if kind == "text":  # multi-line (a prompt); JSON-escaped in config.toml, so the file stays valid
+        v = str(value if value is not None else "").strip()
+        if len(v) > 8000:
+            raise ValueError("at most 8000 characters")
         return v
     if kind == "list":
         items = value if isinstance(value, list) else str(value or "").splitlines()
@@ -181,7 +246,8 @@ def settings_view() -> dict:
     return {"settings": [{"category": c, "section": sec, "key": k, "kind": kind, "label": lab, "help": h,
                           "limits": lim, "value": cfg[sec][k], "default": DEFAULTS[sec][k]}
                          for c, sec, k, kind, lab, h, lim in SETTINGS],
-            "file": str(home() / "config.toml"), "port": cfg["daemon"]["port"]}
+            "file": str(home() / "config.toml"), "port": cfg["daemon"]["port"],
+            "previews": {"lessons.strictness": __import__("claudebrain.lessons", fromlist=["x"]).STRICTNESS}}
 
 
 def save_settings(changes: list) -> dict:

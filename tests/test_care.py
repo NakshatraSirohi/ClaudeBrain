@@ -321,5 +321,54 @@ class TestStorage(CareBase):
         self.assertEqual(b.storage({"action": "auto"})["mode"], "auto")
 
 
+
+class TestReset(CareBase):
+    def test_delete_memories_keeps_settings_and_backup(self):
+        self.mem("keep me in the backup")
+        config.set_value("recall", "budget_tokens", 9000)
+        drive = self.root / "pd"
+        drive.mkdir()
+        cfg = config.load()
+        sync.use_folder(cfg, drive)
+        sync.sync(cfg)
+        b = self.brain()
+        with self.assertRaises(ValueError):
+            b.reset({"confirm": "yes"})                          # must type DELETE
+        r = b.reset({"confirm": "DELETE"})
+        self.assertEqual(list(store.iter_files()), [])
+        self.assertIn("keep me in the backup", "".join(
+            __import__("zipfile").ZipFile(r["backup"]).read(n).decode(errors="ignore")
+            for n in __import__("zipfile").ZipFile(r["backup"]).namelist()))
+        self.assertEqual(config.load()["recall"]["budget_tokens"], 9000)  # settings kept
+        self.assertEqual(sync.sync(b.cfg)["status"], "off")      # nothing pulled back from the drive
+        self.assertEqual(list(store.iter_files()), [])
+        self.assertTrue(any(drive.rglob("*.md")))                 # the drive keeps its copy
+        self.mem("new life")                                      # rotation never removes the pre-reset zip
+        care.backup(dict(b.cfg, backup={"every_days": 7, "keep": 1, "dir": ""}), force=True)
+        care.backup(dict(b.cfg, backup={"every_days": 7, "keep": 1, "dir": ""}), force=True)
+        self.assertTrue(Path(r["backup"]).exists())
+        b.memories({})                                            # the cache works after a reset
+
+    def test_reset_everything_keeps_port(self):
+        self.mem("x")
+        config.set_value("recall", "budget_tokens", 9000)
+        port = config.load()["daemon"]["port"]
+        r = care.reset(config.load(), everything=True)
+        cfg = config.load()
+        self.assertEqual((cfg["recall"]["budget_tokens"], cfg["daemon"]["port"], cfg["sync"]["enabled"]),
+                         (config.DEFAULTS["recall"]["budget_tokens"], port, False))
+        self.assertEqual(cfg["sync"]["drive_marker"], config.DEFAULTS["sync"]["drive_marker"])
+        self.assertTrue(list(self.home.glob("config.toml.before-reset-*")))
+        self.assertTrue(r["settings_reset"])
+
+    def test_missing_backup_folder_deletes_nothing(self):
+        self.mem("precious")
+        cfg = config.load()
+        cfg["backup"]["dir"] = str(self.root / "unplugged")
+        with self.assertRaises(ValueError):
+            care.reset(cfg)
+        self.assertEqual(len(list(store.iter_files())), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

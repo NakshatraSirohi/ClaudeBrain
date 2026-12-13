@@ -1,6 +1,7 @@
 """Command line: `claudebrain <command>` (also used by the /brain, /review, /remember commands)."""
 import argparse
 import json
+import urllib.error
 import os
 import shlex
 import subprocess
@@ -361,6 +362,24 @@ def cmd_backup(args):
     print(f"backup written: {care.backup(cfg, force=True)}")
 
 
+def cmd_reset(args):
+    what = "EVERYTHING (memories, settings, projects, undo copies)" if args.all else "ALL memories"
+    print(f"This deletes {what} on this machine." + ("" if args.no_backup else " A backup zip is saved first."))
+    print("Sync is turned off afterwards, so the sync folder keeps its copy.")
+    if input("Type DELETE to continue: ").strip() != "DELETE":
+        sys.exit("cancelled, nothing deleted")
+    body = {"confirm": "DELETE", "everything": args.all, "backup": not args.no_backup}
+    try:
+        res = server.client("/api/reset", body, timeout=600)  # the daemon holds the cache open: let it do the work
+    except urllib.error.HTTPError as e:  # the daemon refused (e.g. backup folder missing): nothing was deleted
+        sys.exit(f"reset refused: {e.read().decode(errors='replace')[:300]}")
+    except OSError:  # no daemon running: do it here
+        res = care.reset(config.load(), args.all, not args.no_backup)
+    print(f"deleted: {', '.join(res['removed']) or 'nothing'}")
+    if res["backup"]:
+        print(f"backup: {res['backup']}  (restore: claudebrain import <zip>)")
+
+
 def cmd_ui(args):
     port = config.load()["daemon"]["port"]
     try:
@@ -472,6 +491,10 @@ def main(argv=None):
     bk = sub.add_parser("backup", help="write a backup zip now (the daemon also makes one weekly)")
     bk.add_argument("--list", action="store_true")
     bk.set_defaults(fn=cmd_backup)
+    rs = sub.add_parser("reset", help="delete all memories (or --all: also settings) after a backup; asks first")
+    rs.add_argument("--all", action="store_true", help="also reset settings, projects and undo copies")
+    rs.add_argument("--no-backup", action="store_true")
+    rs.set_defaults(fn=cmd_reset)
     sub.add_parser("rebuild", help="rebuild the search cache from the files").set_defaults(fn=cmd_rebuild)
     ui = sub.add_parser("ui", help="open the memory page in your browser (list, search, approve, edit)")
     ui.add_argument("--print", action="store_true", help="print the URL instead of opening it")

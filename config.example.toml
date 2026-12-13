@@ -17,6 +17,10 @@ handoff_tokens = 1500     # last-session note, always in the prompt
 plan_tokens = 1500        # saved plan (Claude Code plan mode)
 delta_tokens = 1500       # new memories added to a later message (the session block itself stays fixed)
 fade_after_days = 30      # a never-used memory leaves automatic recall only after this (never deleted)
+mode = "core"             # core: small start block, the rest via the recall tool; full: everything relevant up front
+core_tokens = 3000
+compact = true            # one line per memory in the block; recall(id) gives the full text
+compact_chars = 160
 shares = { "profile/local" = 0.35, "shared/local" = 0.25, "profile/global" = 0.20, "shared/global" = 0.20 }
 
 [sync]
@@ -35,6 +39,8 @@ notify = true          # desktop popup when a background job starts/finishes
 idle_seconds = 120     # wait this long after your last activity before using the model for lessons
 verify = true          # second model call fact-checks the handoff/brief/lessons before saving
 claude_cli = true      # background jobs use Claude through the `claude` CLI and your login (Pro plan ok)
+strictness = "balanced" # relaxed | balanced | strict | very strict | custom (rules shown on the Settings page)
+custom_prompt = ""      # your own lesson rules, used when strictness = "custom" (empty = balanced)
 
 [embed]                # meaning search; only used if `pip install fastembed` was done
 enabled = true
@@ -50,6 +56,33 @@ max_pairs = 5
 [review]               # approved memories go back to review (pending), never deleted
 wrong_limit = 3        # after Claude marks one wrong this many times
 sweep_minutes = 60     # how often the daemon checks (expired, wrong, never used)
+track_sources = true   # a memory naming a file goes back to review when the file is gone or changed what it names
+check_contradictions = true
+
+[measure]              # compare with and without memory: N in every M sessions start with none
+ab_enabled = false
+ab_off = 1
+ab_of = 5
+
+[adapt]                # memories shown often but never used leave the start block; low use shrinks it
+enabled = true
+demote_after_shown = 8
+target_use_rate = 0.2
+min_tokens = 1000
+
+[jit]                  # a rule about a file or command, shown just before a tool call touches it (never blocks)
+enabled = true
+max_per_call = 2
+skip_in_block = false  # true: such rules only appear just in time, not in the start block
+
+[promote]              # used often, never wrong: offered for CLAUDE.md, then out of recall
+enabled = true
+after_uses = 10
+retire = true
+
+[digest]
+enabled = true
+every_days = 7
 
 [backup]
 every_days = 7         # 0 = no automatic backups

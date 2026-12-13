@@ -95,9 +95,11 @@ class TestStoreRecall(Base):
         self.assertIn("zsh", text)
         self.assertNotIn("pending lesson", text)
         self.assertNotIn("other model", text)
-        cfg["recall"]["budget_tokens"] = 0
+        cfg["recall"]["budget_tokens"] = cfg["recall"]["core_tokens"] = 0  # both modes respect their budget
         cfg["recall"]["preferences_tokens"] = 0
-        self.assertEqual(recall.build(db, cfg, "m", key, "socket")[0], "")
+        for mode in ("full", "core"):
+            cfg["recall"]["mode"] = mode
+            self.assertEqual(recall.build(db, cfg, "m", key, "socket")[0], "")
 
 
 class TestContinuity(Base):

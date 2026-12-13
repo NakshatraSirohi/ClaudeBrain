@@ -76,6 +76,8 @@ def revise(mem: dict, profile: str, project: str, **changes) -> dict:
     new = write(body, profile=mem["profile"] or profile, project=mem["project"] or project,
                 supersedes=mem["id"], **fields)
     tombstone(mem["path"])
+    from . import recall  # late: recall imports store
+    recall.carry(mem["id"], new["id"])  # usage stats follow the memory to its new version
     src = new.get("source")
     if new["status"] == "approved" and isinstance(src, str) and src.startswith("merge:"):
         ids = set(src[6:].split(","))  # an approved merge replaces the notes it was made from

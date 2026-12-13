@@ -9,20 +9,65 @@ from pathlib import Path
 
 from . import config, history, store
 
-PROMPT = """You review one finished episode of a coding agent and extract 0 to 3 short lessons worth remembering in future tasks.
-Good lessons are specific and reusable: project facts (build/test commands, structure, conventions), user preferences, or mistakes to avoid.
-Do not restate the task. Return [] if nothing is worth keeping.
+# Rules for what counts as a lesson, by strictness. Shown read-only on the Settings page.
+STRICTNESS = {
+    "relaxed": """Extract 0 to 3 short lessons worth remembering in future tasks.
+Good lessons are reusable: project facts (build/test commands, structure, conventions), user preferences,
+or mistakes to avoid. Do not restate the task. Return [] if nothing is worth keeping.""",
+    "balanced": """Extract 0 to 3 short lessons worth remembering in future tasks.
+Keep only what is specific to THIS project or THIS user: exact commands, paths, names, conventions, preferences,
+or a mistake that happened here. Drop general good practice any competent engineer already follows
+("write tests", "read the file first", "be careful with X"). Do not restate the task. Return [] if nothing qualifies.""",
+    "strict": """Extract 0 to 2 lessons, only if this session showed something that differs from common practice.
+Each lesson must name something concrete from the record: a command, file, path, setting, identifier or the user's
+stated rule. Reject anything a competent engineer would do anyway, anything true of most projects, and anything
+only guessed. When in doubt, leave it out. Return [] most of the time.""",
+    "very strict": """Extract at most 1 lesson, and only if forgetting it would likely cause a real mistake or rework
+next time: a rule the user stated, a trap that cost time in this session, or a non-obvious project fact with
+its exact command, file or setting. It must quote that concrete thing. Otherwise return [].""",
+}
 
-An item may instead be a procedure: the exact steps that worked for a task likely to come up again
+FORMAT = """An item may instead be a procedure: the exact steps that worked for a task likely to come up again
 (deploy, release, run a migration, set up the dev environment). Give it "type": "procedure" and number the steps.
 
 Scope rules:
 - "shared/local": a fact about this project, useful to any model
 - "shared/global": a fact about the user, useful everywhere
-- "profile/local" or "profile/global": a habit or mistake of this assistant itself
+- "profile/local" or "profile/global": a habit or mistake of this assistant itself"""
 
-Answer with ONLY a JSON array, no other text:
+ANSWER = """Answer with ONLY a JSON array, no other text:
 [{"type": "lesson", "text": "...", "scope": "shared/local", "importance": 0.6, "tags": ["tag"]}]"""
+
+
+def rules(cfg: dict) -> str:
+    """The lesson rules in effect: the user's own rules when strictness is custom, else that level's rules."""
+    custom = str(cfg["lessons"].get("custom_prompt") or "").strip()
+    if cfg["lessons"].get("strictness") == "custom" and custom:
+        return custom
+    return STRICTNESS.get(cfg["lessons"].get("strictness"), STRICTNESS["balanced"])
+
+
+def prompt(cfg: dict) -> str:
+    return "You review one finished episode of a coding agent.\n" + rules(cfg) + "\n\n" + FORMAT + "\n\n" + ANSWER
+
+
+PROMPT = prompt({"lessons": {}})  # default text, kept for callers that have no cfg
+
+_ANCHOR = re.compile(r"`[^`]+`|[\w.-]+/[\w./-]+|\b[\w-]+\.(?:py|js|ts|tsx|json|toml|md|sh|go|rs|yml|yaml|txt|html|css)\b"
+                     r"|\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z]\w+\b|\d|\"[^\"]+\"|--\w")
+_PLATITUDE = re.compile(r"\b(always|make sure|be careful|double[- ]check|remember to|it is (?:important|good)|"
+                        r"best practice|verify|test (?:before|after)|read (?:the )?files? (?:first|before)|"
+                        r"carefully|properly|thoroughly|good idea)\b", re.I)
+
+
+def generic(text: str, strictness: str) -> bool:
+    """True for advice with nothing concrete in it ("always test before committing"). Relaxed keeps everything."""
+    if strictness in ("relaxed", "custom"):  # custom: the user's rules decide what counts
+        return False
+    concrete = bool(_ANCHOR.search(text)) or bool(re.search(r"\b(user|they)\s+(prefers?|wants?|asked|said|likes?|hates?)\b", text, re.I))
+    if strictness in ("strict", "very strict"):
+        return not concrete
+    return not concrete and bool(_PLATITUDE.search(text))
 
 
 def claude_cli(cfg: dict) -> str | None:
@@ -106,14 +151,22 @@ and the record of the work session that just ended. Answer with ONLY one JSON ob
 
 {"handoff": "...", "brief": "..." or null, "lessons": [...]}
 
-handoff: at most 250 words, written to your future self opening the next session: what the user wanted,
-  what was done, files changed, what is unfinished or broken, and the next step.
+handoff: at most 250 words, written to your future self opening the next session, in exactly these sections:
+  "Goal:" what the user wanted.
+  "Done:" what was changed, with files.
+  "Verified:" checks that ran and their result, e.g. "`python -m unittest`: 90 passed". Only checks in the record.
+  "Not done / not verified:" what is unfinished, broken, or changed but never checked.
+  "Next:" the next step.
   Only state what the record shows. A failed, rejected or missing tool call means that change was NOT made.
 brief: the FULL updated project brief, at most 500 words: what the project is, stack, layout, how to
   build / run / test, conventions, key decisions, current status. Keep correct old facts, fix wrong ones,
   drop stale ones. Use null if nothing about the project changed.
-lessons: 0 to 3 items {"type", "text", "scope", "importance", "tags"} following these rules:
-""" + PROMPT.split("\n\n", 1)[1].rsplit("\n\nAnswer", 1)[0]
+lessons: items {"type", "text", "scope", "importance", "tags"} following these rules:
+"""
+
+
+def review_prompt(cfg: dict) -> str:
+    return REVIEW_PROMPT + rules(cfg) + "\n\n" + FORMAT
 
 
 VERIFY_PROMPT = """You fact-check notes a coding assistant wrote about a work session. You get the RECORD
@@ -186,7 +239,7 @@ def review(cfg: dict, item: dict) -> dict:
         f"PROJECT BRIEF:\n{old['body'] if old else '(none yet)'}",
         f"SESSION SUMMARY:\n{ep['body'][:8000]}" if ep else "",
         f"CONVERSATION:\n{render_transcript(hist.get('transcript') or [])}" if hist else ""] if x)
-    r = parse_review(chat(cfg, profile, [{"role": "system", "content": REVIEW_PROMPT},
+    r = parse_review(chat(cfg, profile, [{"role": "system", "content": review_prompt(cfg)},
                                          {"role": "user", "content": record}]))
     # fact check: model pass (optional), then the hard rule against the full record
     if cfg["lessons"].get("verify", True) and (r["handoff"] or r["brief"] or r["lessons"]):
@@ -196,7 +249,10 @@ def review(cfg: dict, item: dict) -> dict:
                       *(e.get("args", "") for e in (hist or {}).get("events") or [])])
     r["handoff"] = ground(r["handoff"], full) if r["handoff"] else r["handoff"]
     r["brief"] = ground(r["brief"], full) or None if r["brief"] else r["brief"]
-    r["lessons"] = [x for x in r["lessons"] if ground(x["text"], full) == x["text"]]
+    r["lessons"] = [x for x in r["lessons"] if ground(x["text"], full) == x["text"]
+                    and not generic(x["text"], cfg["lessons"].get("strictness", "balanced"))]
+    if cfg["lessons"].get("strictness") == "very strict":
+        r["lessons"] = r["lessons"][:1]
     by, source = f"{profile}@model", (ep or {}).get("id")
     # a newer session may have closed while this one waited in the queue: its notes win
     newer = bool(item.get("history")) and any(
@@ -214,6 +270,9 @@ def review(cfg: dict, item: dict) -> dict:
         scope = les["scope"]
         if scope.endswith("/local") and not project:
             scope = scope.replace("/local", "/global")
+        if cfg["review"].get("track_sources", True) and scope.endswith("/local"):
+            from . import care  # late: care is not needed by the CLI paths that import lessons
+            les["tags"] = les["tags"] + care.source_tags(les["text"], project)
         store.write(les["text"], les["type"], scope, profile, project, status="pending",
                     importance=les["importance"], tags=les["tags"], source=source, created_by=f"{profile}@lessons")
     return r
