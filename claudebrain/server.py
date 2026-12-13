@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import cache, care, checkpoints, config, consolidate, embed, episodes, history, lessons, project, recall, store, sync
+from . import cache, care, checkpoints, config, consolidate, embed, episodes, history, lessons, project, prompts, recall, store, sync
 from .util import atomic_write, tokens
 
 MCP_TOOLS = [
@@ -795,6 +795,17 @@ class Brain:
             done_task(key, str(d.get("id") or ""), prof)
         return {"tasks": [{"id": t["id"][-6:], "body": t["body"]} for t in store.open_tasks(key)]}
 
+    def prompts_api(self, d: dict) -> dict:
+        """Saved prompts (Prompts tab, /brain prompt): list, save, delete, match."""
+        act = d.get("action") or "list"
+        if act == "save":
+            prompts.save(d.get("title"), d.get("body"), d.get("intent"), d.get("id") or None)
+        elif act == "delete":
+            prompts.delete(str(d.get("id") or ""))
+        elif act == "match":
+            return {"matches": prompts.match(str(d.get("query") or ""), self.cfg)}
+        return {"prompts": prompts.all_()}
+
     def insights(self, d: dict) -> dict:
         """Health and Review: effectiveness, A/B comparison, weekly digest, memories ready for CLAUDE.md."""
         with self.dblock:
@@ -980,7 +991,7 @@ def _handler(brain: Brain, tok: str):
                       "/api/process": brain.process, "/api/checkpoint": brain.checkpoint, "/api/pretool": brain.pretool, "/api/insights": brain.insights, "/api/flush": brain.flush,
                       "/api/consolidate": brain.consolidate_now,
                       "/api/memories": brain.memories, "/api/review": brain.review, "/api/bulk": brain.bulk,
-                      "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/overview": brain.overview,
+                      "/api/add": brain.add, "/api/tasks": brain.tasks_api, "/api/prompts": brain.prompts_api, "/api/overview": brain.overview,
                       "/api/doctor": brain.doctor, "/api/settings": brain.settings, "/api/storage": brain.storage, "/api/reset": brain.reset, "/api/backup": brain.backup_now,
                       "/api/sweep": brain.sweep_now}.get(self.path)
                 if not fn:

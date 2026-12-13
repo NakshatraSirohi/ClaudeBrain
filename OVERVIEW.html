@@ -365,6 +365,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <tr><td><code>/remember &lt;text&gt;</code></td><td>save your own memory (approved)</td></tr>
     <tr><td><code>/brain status</code></td><td>daemon, agent, project, pending items</td></tr>
     <tr><td><code>/brain brief|handoff|plan|history &lt;words&gt;</code></td><td>continuity notes, search past sessions</td></tr>
+    <tr><td><code>/brain prompt --list | --use &lt;title or words&gt;</code></td><td>run a saved prompt; Claude asks if several fit</td></tr>
     <tr><td><code>/brain undo</code></td><td>put back Claude's file changes</td></tr>
     <tr><td><code>/brain agents [family|version]</code></td><td>one agent per model family (default) or per version</td></tr>
     <tr><td><code>/brain tasks [add|done]</code></td><td>task board</td></tr>
@@ -375,7 +376,7 @@ powershell -ExecutionPolicy Bypass -File install-claude.ps1   # Windows</pre>
     <tr><td><code>/remember &lt;text&gt; --expires 30d</code></td><td>a memory that comes back to review on that date</td></tr>
     <tr><td><code>/brain doctor</code>, <code>/brain backup</code></td><td>check the setup; backup zip now (also weekly)</td></tr>
   </table>
-  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory manager: review, memories, projects, tasks, health, settings), <code>claudebrain watch</code> (live activity line).</p>
+  <p>In a terminal: <code>claudebrain …</code> (same commands), <code>claudebrain review</code> (interactive), <code>claudebrain ui</code> (memory manager: review, memories, projects, tasks, prompts, stats, health, settings), <code>claudebrain watch</code> (live activity line).</p>
 </section>
 
 <section id="settings">
@@ -582,6 +583,13 @@ strictness = "strict"     # or "custom" with custom_prompt = "…"`]], file:'cla
  why:'You can tune memory from evidence, not guesses.',
  data:[['Page → daemon',`POST /api/insights
 → {"effectiveness": {"use_rate": 0.18, …}, "stats": {"daily": {…}, "recent": […]}, …}`]], file:'claudebrain/care.py'},
+{g:'Day 5', t:'Reuse a saved prompt', who:'you', path:['user','oc','daemon'],
+ chat:[{r:'user',x:'/brain prompt --use code audit -- focus on src/checkout'},{r:'sys',x:'USE PROMPT: Code audit\n\nAudit this code for bugs, security holes and dead code…\n\nExtra instructions for this run:\nfocus on src/checkout'},{r:'ai',x:'Auditing src/checkout…'}],
+ text:`<p>Prompts you paste often live on the <b>Prompts</b> tab: a title, when to use it, and the text. Titles must differ (case ignored). <code>/brain prompt --use</code> takes a title or a few words about what you want; text after <code>--</code> is added for this run. One match: Claude does it at once. Several (say, "audit" fits Code audit and Security audit): Claude shows them as saved and asks which. <code>/brain prompt --list</code> shows them all.</p>`,
+ why:'No more copy-pasting long prompts; they sync with your memory but never mix into it.',
+ data:[['CLI → daemon',`POST /api/prompts {"action": "match", "query": "code audit"}
+→ {"matches": [{"title": "Code audit", "intent": "…", "body": "…"}]}`],['Stored as',`~/.claudebrain/prompts/01J….json
+{"id": "01J…", "title": "Code audit", "intent": "…", "body": "…", "created": …, "updated": …}`]], file:'claudebrain/prompts.py'},
 ];
 
 const $ = s => document.querySelector(s);

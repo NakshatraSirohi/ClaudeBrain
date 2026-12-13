@@ -146,6 +146,11 @@
   .probs { font-size: 13px; margin: 6px 0; } .probs .p { color: var(--bad); } .probs .w { color: var(--warn); }
   #pickdlg { width: min(760px, 94vw); }
   button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+  .pform { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 4px; max-width: 900px; }
+  .pform label { font-weight: 600; margin-top: 6px; }
+  .pform textarea.pbody { min-height: 160px; font-family: ui-monospace, monospace; font-size: 12.5px; }
+  .pform .err { color: var(--bad); font-size: 13px; }
+  .card.ptpl { --tab: var(--accent); }
   pre.prompt { white-space: pre-wrap; font-size: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; max-height: 260px; overflow: auto; }
   .warnbox { border-left: 3px solid var(--warn); background: var(--sunk); border-radius: 0 6px 6px 0; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
 
@@ -216,6 +221,7 @@
       <button role="tab" data-tab="all">Memories</button>
       <button role="tab" data-tab="projects">Projects</button>
       <button role="tab" data-tab="tasks">Tasks</button>
+      <button role="tab" data-tab="prompts">Prompts</button>
       <button role="tab" data-tab="stats">Stats</button>
       <button role="tab" data-tab="health">Health</button>
       <button role="tab" data-tab="settings">Settings</button>
@@ -491,6 +497,51 @@ async function renderTasks() {
   add.onsubmit = e => { e.preventDefault(); if (input.value.trim()) { call("add", { text: input.value }); input.value = ""; } };
   $("main").replaceChildren(el("p", { className: "help", textContent: "The project's task board, shared by every Claude model and session." }), add, list);
   if (S.taskProj) call("list"); else draw([]);
+}
+// ---------- saved prompts ----------
+async function renderPrompts() {
+  const ps = (await api("/api/prompts")).prompts;
+  const editing = ps.find(p => p.id === S.pedit);
+  if (!editing) S.pedit = "";
+  const title = el("input", { id: "p-title", required: true, maxLength: 120, value: editing ? editing.title : "", placeholder: "e.g. Code audit" });
+  const intent = el("input", { id: "p-intent", maxLength: 1000, value: editing ? editing.intent : "", placeholder: "e.g. review a module for bugs, security and dead code before a release" });
+  const body = el("textarea", { id: "p-body", className: "pbody", required: true, value: editing ? editing.body : "", placeholder: "The prompt itself, as you would paste it to Claude." });
+  const err = el("p", { className: "err", role: "alert", hidden: true });
+  const dup = () => ps.find(p => p.id !== S.pedit && p.title.toLowerCase() === title.value.trim().toLowerCase());
+  title.oninput = () => { const d = dup(); err.hidden = !d; err.textContent = d ? `A prompt titled "${d.title}" already exists. Titles must differ (case is ignored).` : ""; title.ariaInvalid = !!d; };
+  const form = el("form", { className: "pform", ariaLabel: editing ? "Edit prompt" : "Add a prompt" },
+    el("label", { htmlFor: "p-title", textContent: "Title" }), title,
+    el("label", { htmlFor: "p-intent", textContent: "When to use it" }), intent,
+    el("label", { htmlFor: "p-body", textContent: "Prompt" }), body, err,
+    el("div", { className: "acts" },
+      el("button", { className: "primary", textContent: editing ? "Save changes" : "Save prompt" }),
+      editing && el("button", { type: "button", className: "ghost", textContent: "Cancel", onclick: () => { S.pedit = ""; renderPrompts(); } })));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (dup()) return title.oninput(), title.focus();
+    try {
+      await api("/api/prompts", { action: "save", id: S.pedit, title: title.value, intent: intent.value, body: body.value });
+      toast(editing ? "Prompt saved" : "Prompt added"); S.pedit = ""; renderPrompts();
+    } catch (x) { err.hidden = false; err.textContent = x.message; }
+  };
+  const cmd = p => `/brain prompt --use "${p.title}"`;
+  const cards = ps.map(p => el("article", { className: "card ptpl" },
+    el("h3", { textContent: p.title, style: "margin:0 0 4px;font-size:16px" }),
+    el("div", { className: "meta" }, el("span", { textContent: "When to use: " + (p.intent || "–") })),
+    el("details", {}, el("summary", { textContent: "Show prompt (" + p.body.length + " characters)" }), el("pre", { className: "prompt", textContent: p.body })),
+    el("div", { className: "acts" },
+      el("code", { textContent: cmd(p) }),
+      el("button", { textContent: "Copy command", onclick: () => navigator.clipboard.writeText(cmd(p)).then(() => toast("Copied"), () => toast("Copy failed: select the command and copy it", true)) }),
+      el("button", { textContent: "Edit", onclick: () => { S.pedit = p.id; renderPrompts().then(() => $("p-title").focus()); } }),
+      el("button", { className: "bad", textContent: "Delete", onclick: async () => {
+        if (!confirm(`Delete the prompt "${p.title}"?`)) return;
+        try { await api("/api/prompts", { action: "delete", id: p.id }); toast("Prompt deleted"); if (S.pedit === p.id) S.pedit = ""; renderPrompts(); }
+        catch (x) { toast(x.message, true); } } }))));
+  $("main").replaceChildren(
+    el("p", { className: "help", textContent: "Prompts you reuse, kept apart from memory. In Claude Code run /brain prompt --list to see them, or /brain prompt --use followed by a title or a few words about what you want; add -- and more text for this run only. If several prompts fit, Claude shows them and asks which one." }),
+    form,
+    el("h2", { textContent: ps.length ? `Saved prompts (${ps.length})` : "", style: "font-size:15px;margin:22px 0 4px" }),
+    ...(cards.length ? cards : [el("p", { className: "empty", textContent: "No saved prompts yet. Add your first one above." })]));
 }
 // ---------- settings ----------
 async function renderSettings() {
@@ -839,6 +890,7 @@ async function show(tab) {
   try {
     if (tab === "projects") { refreshBadge(); await renderProjects(); }
     else if (tab === "tasks") { refreshBadge(); await renderTasks(); }
+    else if (tab === "prompts") { refreshBadge(); await renderPrompts(); }
     else if (tab === "stats") { refreshBadge(); await renderStats(); }
     else if (tab === "health") { refreshBadge(); await renderHealth(); }
     else if (tab === "settings") { refreshBadge(); await renderSettings(); }

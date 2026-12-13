@@ -24,6 +24,8 @@ step-by-step simulated session, open [OVERVIEW.html](OVERVIEW.html) in a browser
 - **Undo without git:** `/brain undo` puts back Claude's file changes, including ones made through shell commands.
 - **Memory that stays true:** memories that expire, go unused or that Claude marks wrong go back to your review with
   the reason; similar memories are shown side by side so contradictions get caught. Nothing is deleted without you.
+- **Saved prompts:** keep prompts you reuse (a code audit, release notes) on the Prompts tab and run them with
+  `/brain prompt --use <title or a few words>`; if several fit, Claude asks which. Kept apart from memory, synced with it.
 - **Easy to manage:** a memory manager page, `claudebrain doctor` to check the setup, weekly backups, and approved
   lessons can go straight into `CLAUDE.md`.
 - **Private:** memory stays on your machine; optional sync through any folder (a pendrive, an external disk, or a
@@ -166,6 +168,7 @@ and `--edit`, need a terminal). `--profile NAME` before the command acts for ano
 | Save memory | `remember TEXT [--type T --scope S --expires 30d]` (default scope: `shared/local` in a project, else `shared/global`) |
 | Continuity | `brief [--edit]` · `handoff [--edit]` · `plan [--edit]` · `history WORDS` · `history --session ID [--offset N]` |
 | Task board | `tasks` · `tasks add TEXT` · `tasks done ID` |
+| Saved prompts | `prompt --list` · `prompt --use TITLE-OR-WORDS [-- extra text]` |
 | Undo | `undo` (last step) · `--list` · `--dry-run` · `--all` (whole session) · `--force` · `--session ID` |
 | Background jobs | `process [--wait]` (run now) · `flush [--wait]` (close sessions, run jobs, sync) · `end` |
 | Agents | `agents` · `agents family` · `agents version` (takes effect at once) |
@@ -181,6 +184,8 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
   `e` edit, `x` select, `/` search.
 - **Memories:** filter by status, type, project and scope; sort by date, use or importance; search by words or meaning;
   usage stats; change type, scope, importance or expiry.
+- **Prompts:** add, edit and delete saved prompts (title, when to use it, the text), and copy the
+  `/brain prompt --use` command for each. Titles must differ, ignoring case.
 - **Projects**, **Tasks**, **Stats** (overview with suggestions, and every measure in detail) and **Health** (the
   `doctor` checks, back up now, check memories now).
 - **Settings:** every setting by category (Memory & recall, Measure & adapt, Lesson quality, Review & cleanup, Background jobs, Search, Sync & backup,
@@ -189,6 +194,22 @@ IDs are the short codes in brackets, like `[3KQ7ZX]`. `--edit` opens `$EDITOR` (
   ClaudeBrain", each behind typing DELETE, with a backup zip first.
 
 The page works on a phone or tablet and has Auto / Light / Dark themes.
+
+**Saved prompts.** Inside Claude Code:
+
+```
+/brain prompt --list                                  # every saved prompt, with when to use it
+/brain prompt --use code audit                        # by title (case ignored)
+/brain prompt --use review a module for security      # or a few words about what you want
+/brain prompt --use code audit -- focus on src/api    # text after -- is added for this run only
+```
+
+`--use` tries an exact title first, then compares your words with each prompt's title and "when to use" (by meaning
+too, with fastembed). One clear match: Claude carries it out at once. Several close matches: Claude shows them and
+asks which; answer with `/brain prompt --use "<exact title>"`. Prompts live in `~/.claudebrain/prompts/`, one file
+each, apart from memory: recall never shows them and "Delete all memories" keeps them. They travel with sync and
+export/import; a deleted prompt leaves a marker so sync doesn't bring it back. Unlike other `/brain` commands, a
+`/brain prompt --use` turn is recorded like any request (undo, known fixes and lessons all work).
 
 **Undo** covers Edit, Write, MultiEdit, NotebookEdit and shell commands that change files (`rm`, `mv`, `cp`, `sed -i`,
 `>`, …). A file changed after Claude's step is skipped unless `--force`. Scripts, `git`, `find -delete`, `xargs` and
@@ -208,7 +229,7 @@ FAT32/exFAT works across Linux, macOS and Windows.
 | Dual boot on one machine | a folder on a partition every OS can write (exFAT or NTFS), chosen in each OS |
 | One OS, a second copy | a folder on another disk; or only set the backup folder |
 
-Sync runs every 5 minutes and carries memory, briefs, handoffs and history (never undo copies). If both sides changed
+Sync runs every 5 minutes and carries memory, briefs, handoffs, history and saved prompts (never undo copies). If both sides changed
 a file, the other copy is kept as `.conflict-*` and listed in `review`. An unplugged drive is waited for, never
 written into; a changed drive letter or mount name is found again; a different drive at the same path is refused.
 A Windows partition is read-only on Linux after Fast Startup or hibernate: shut Windows down fully.
@@ -377,6 +398,7 @@ claudebrain/          Python package, standard library only (fastembed optional)
   sync.py, archive.py folder sync, export / import
   setup_claude.py     shared installer step: hooks, commands, Claude Desktop
   cli.py              `claudebrain` commands
+  prompts.py          saved prompts (~/.claudebrain/prompts/, apart from memory), title/intent matching
   care.py             review sweep, similar memories, doctor, CLAUDE.md export, backups, self-restart
   ui.html             memory manager served by the daemon
 commands/             /brain /review /remember (copied to ~/.claude/commands)

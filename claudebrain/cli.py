@@ -10,7 +10,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-from . import archive, cache, care, checkpoints, config, embed, history, project, server, store, sync
+from . import archive, cache, care, checkpoints, config, embed, history, project, prompts, server, store, sync
 
 
 def _current() -> dict:
@@ -322,6 +322,29 @@ def cmd_tasks(args):
     print("\n".join(f"[{t['id'][-6:]}] {t['body']}" for t in tasks) or "No open tasks.")
 
 
+def cmd_prompt(args):
+    """Saved prompts: --list, or --use WORDS [-- extra]. Its output is read by the /brain command (commands/brain.md)."""
+    if not args.use:
+        ps = prompts.all_()
+        return print("\n".join(f"- {p['title']}: {p.get('intent') or '-'}" for p in ps)
+                     or "No saved prompts yet. Add them in the memory page (claudebrain ui > Prompts).")
+    query = " ".join(args.use)
+    try:  # the daemon matches by meaning when its embedding model is loaded
+        hits = server.client("/api/prompts", {"action": "match", "query": query}, timeout=10)["matches"]
+    except (OSError, KeyError, ValueError):
+        hits = prompts.match(query)
+    if not hits:
+        sys.exit(f"No saved prompt matches {query!r}. See them with /brain prompt --list.")
+    if len(hits) > 1:
+        print(f"PICK PROMPT: {len(hits)} saved prompts match {query!r}:\n")
+        print("\n\n".join(prompts.as_text(p) for p in hits))
+        return print('\nAsk the user which one to use, then run /brain prompt --use "<exact title>".')
+    p = hits[0]
+    print(f"USE PROMPT: {p['title']}\n\n{p['body']}")
+    if args.extra:
+        print(f"\nExtra instructions for this run:\n{' '.join(args.extra)}")
+
+
 def cmd_undo(args):
     """Put back what the model changed. Default: the last step of this project's latest session."""
     _, proj = _ctx(args)
@@ -480,6 +503,12 @@ def main(argv=None):
     t.add_argument("action", nargs="?", choices=["list", "add", "done"], default="list")
     t.add_argument("text", nargs="*")
     t.set_defaults(fn=cmd_tasks)
+    pr = sub.add_parser("prompt", help="saved prompts: prompt --list | prompt --use TITLE-OR-WORDS [-- extra text]")
+    g = pr.add_mutually_exclusive_group()
+    g.add_argument("--list", action="store_true")
+    g.add_argument("--use", nargs="+", metavar="WORDS", help="exact title, or words from its title or intent")
+    pr.add_argument("extra", nargs="*", help="after --: added to the prompt for this run")
+    pr.set_defaults(fn=cmd_prompt)
     u = sub.add_parser("undo", help="undo the model's last file change (--all: whole session)")
     u.add_argument("--all", action="store_true")
     u.add_argument("--list", action="store_true", help="show the steps that can be undone")

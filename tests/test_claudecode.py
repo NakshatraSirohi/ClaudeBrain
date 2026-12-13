@@ -60,6 +60,8 @@ class TestClaudeHooks(unittest.TestCase):
         self.assertEqual(r.stderr, "")
         self.assertIn("fix the build in main.c", self.session()["queries"])
         self.assertNotIn("/brain status", self.session()["queries"])
+        self.hook({"hook_event_name": "UserPromptSubmit", "prompt": "/brain prompt --use code audit"})  # saved prompt: real work
+        self.assertIn("/brain prompt --use code audit", self.session()["queries"])
 
     def test_3_checkpoint_and_undo(self):
         f = self.proj / "a.txt"

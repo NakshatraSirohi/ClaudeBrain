@@ -207,8 +207,9 @@ def model_of(d: dict) -> str:
     return ""
 
 
-# installed command (stored with tags) or the same text typed where the command isn't installed
-COMMAND = re.compile(r"^\s*/(brain|review|remember)\b")
+# installed command (stored with tags) or the same text typed where the command isn't installed.
+# `/brain prompt --use` is real work (a saved prompt), so it is recorded like any request.
+COMMAND = re.compile(r"^\s*/(brain(?!\s+prompt\s+--use\b)|review|remember)\b")
 
 
 def command_mark(d: dict) -> Path:
